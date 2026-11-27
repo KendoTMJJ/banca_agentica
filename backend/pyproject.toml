@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    { name = "Julián Tobito", email = "julianmontoua@gmail.com" }
-    { name = "Camila Lopez", email = "camilamlb18@gmail.com" }
-    { name = "Juan Tovar", email = "juanesing222@gmail.com" }
-    { name = "Dario Rivera", email = "" }
+    { name = "Julián Tobito" },
+    { name = "Camila Lopez" },
+    { name = "Juan Tovar" },
+    { name = "Dario Rivera" },
 ]
 requires-python = ">=3.13"
 dependencies = [
