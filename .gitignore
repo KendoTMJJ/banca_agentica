@@ -1,0 +1,39 @@
+@'
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+.claude*
+skills-lock.json
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Datos locales
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+backend/datos/
+
+# Frontend
+node_modules/
+dist/
+
+# Claude (personal)
+.claude/settings.local.json
+CLAUDE.local.md
+.mcp.json
+
+# Documentación local del equipo
+docs/
+
+# Sistema
+.DS_Store
+Thumbs.db
+'@ | Set-Content -Path .gitignore -Encoding utf8
