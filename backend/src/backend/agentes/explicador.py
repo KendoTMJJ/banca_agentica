@@ -90,6 +90,10 @@ class VisualDecision(BaseModel):
 
 
 class VisualRango(BaseModel):
+    """OBSOLETO: el ahorro ya no tiene un rango en el mandato (lo propone el agente de reparto y lo
+    aprueba la persona). Se mantiene el tipo para no romper el contrato con el frontend, pero ya no
+    se genera."""
+
     tipo: Literal["rango"] = "rango"
     operacion_id: str
     minimo: Decimal
@@ -142,7 +146,9 @@ POR_QUE: dict[str, str] = {
     "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tu mandato no reparte automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
     "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tu mandato.",
-    "ingresos.ahorro_fuera_de_rango": "El ahorro propuesto quedaba fuera del rango que definiste.",
+    "reparto.dentro_del_sobrante": "Ahorra solo de lo que sobró después de impuestos, gastos fijos y colchón, como aprobaste.",
+    "reparto.supera_el_sobrante": "El ahorro superaba lo que sobró después de impuestos, gastos fijos y colchón.",
+    "reparto.sin_datos": "No se pudo calcular cuánto sobró: faltaba el saldo o la cotización.",
     "conversion.destino": "La conversión iba a una cuenta que no es tuya en moneda local.",
     "conversion.moneda": "Solo se convierte de dólares a tu moneda local.",
     "conversion.gastos_fijos": "Convierte solo lo necesario para tus gastos fijos del mes.",
@@ -268,16 +274,6 @@ def visual_decision(op: Operacion, reglas: Reglas, cotizaciones: dict[str, Decim
         "Todavía no lo revisó el motor de reglas.",
         detalle=_detalle_del_motor(eventos), comparacion=comparacion,
     )
-
-
-def visual_rango(op: Operacion, ingreso: Ingreso | None, reglas: Reglas) -> VisualRango | None:
-    if op.tipo != TipoOperacion.AHORRO_RENDIMIENTO or ingreso is None:
-        return None
-    elegido = _pct(op.monto, ingreso.monto)
-    if elegido is None:
-        return None
-    return VisualRango(operacion_id=op.id, minimo=reglas.ingresos.ahorro_minimo,
-                       maximo=reglas.ingresos.ahorro_maximo, elegido=elegido, razon=_limpiar(op.motivo, 300))
 
 
 def visual_linea_tiempo(op: Operacion, eventos: list[EventoBitacora]) -> VisualLineaTiempo:
@@ -618,8 +614,6 @@ def _explicar(ingreso: Ingreso | None, operaciones: list[Operacion], titulo: str
         decisiones[op.id] = decision
         frases[op.id] = frase_plantilla(op, ingreso, decision)
         visuales.append(decision)
-        if (rango := visual_rango(op, ingreso, reglas)) is not None:
-            visuales.append(rango)
         visuales.append(visual_linea_tiempo(op, eventos))
     if (cambios := visual_cambios(operaciones)) is not None:
         visuales.append(cambios)
