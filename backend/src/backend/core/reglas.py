@@ -26,7 +26,7 @@ from backend.core.modelos import (
     TipoDecision,
     TipoOperacion,
     ahora,
-    normalizar_monto,
+    calcular_porcentaje,
 )
 from backend.core.operaciones import listar_operaciones
 
@@ -216,7 +216,7 @@ def evaluar(
             )
         if operacion.destino != destino:
             return _preguntar(regla, f"El destino debería ser '{destino}'")
-        esperado = normalizar_monto(ingreso.monto * porcentaje / Decimal(100))
+        esperado = calcular_porcentaje(ingreso.monto, porcentaje)
         if operacion.monto != esperado:
             return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
         return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")

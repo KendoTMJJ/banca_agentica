@@ -4,6 +4,8 @@ import threading
 from decimal import Decimal
 from pathlib import Path
 
+from backend.belo.cotizaciones import fuente_cotizaciones
+
 SEMILLA = Path(__file__).with_name("datos_semilla.json")
 ESTADO = Path(__file__).resolve().parents[3] / "datos" / "belo_estado.json"  # backend/datos/
 
@@ -24,6 +26,10 @@ class ClienteBeloSimulado:
 
     def obtener_saldos(self):
         return [{"cuenta": c, **d} for c, d in self._estado["cuentas"].items()]
+
+    def obtener_cotizacion(self, de, a):
+        """Cotización real de la API pública de Belo; si falla, respaldo con fuente="respaldo"."""
+        return fuente_cotizaciones.obtener(de, a)
 
     def mover_entre_cuentas(self, origen, destino, monto, moneda, clave_idempotencia):
         monto_normalizado = str(Decimal(monto).quantize(Decimal("0.01")))

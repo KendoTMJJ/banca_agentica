@@ -6,10 +6,13 @@
 - La API llama a aprobar_operacion() / rechazar_operacion() cuando decide la persona.
 """
 
+import os
 from decimal import Decimal
+from typing import NamedTuple
 
 from backend.belo import obtener_belo
 from backend.core._llaves import LLAVE_MOTOR, LLAVE_PERSONA
+from backend.core.bitacora import registrar_evento
 from backend.core.ingresos import obtener_ingreso
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
@@ -29,12 +32,24 @@ from backend.core.reglas import (
     obtener_reglas,
 )
 
-# Respaldo mientras el cliente de Belo no tenga obtener_cotizacion() (tarea de persona 3).
+# Valor fijo para calcular totales cuando no hay cotización utilizable. NUNCA se trata
+# como confiable salvo que el equipo lo permita (PERMITIR_COTIZACION_RESPALDO=true).
 COTIZACIONES_RESPALDO = {"USD-ARS": Decimal("1150.00")}
 
 # Rango razonable por par. Fuera de él la cotización se considera anómala (dato corrupto,
 # error de la API) y el motor pide aprobación en vez de aprobar solo.
 RANGOS_RAZONABLES = {"USD-ARS": (Decimal(300), Decimal(10000))}
+
+
+class Cotizacion(NamedTuple):
+    cotizaciones: dict[str, Decimal]
+    confiable: bool
+    fuente: str  # "api" | "respaldo" | "sin_metodo" | "invalida"
+
+
+def permitir_respaldo() -> bool:
+    """Interruptor explícito (p. ej. para la demo sin internet)."""
+    return os.getenv("PERMITIR_COTIZACION_RESPALDO", "false").strip().lower() in {"1", "true", "si", "sí"}
 
 
 def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
@@ -45,17 +60,38 @@ def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
     return True
 
 
-def obtener_cotizaciones(belo) -> tuple[dict[str, Decimal], bool]:
-    """Cotización de Belo si está disponible; si no, el respaldo. Devuelve (cotizaciones, confiable)."""
+def obtener_cotizaciones(belo) -> Cotizacion:
+    """Cotización de Belo con su procedencia.
+
+    Solo es confiable si viene de la API ("fuente": "api") y está en rango. El respaldo
+    (o un cliente sin obtener_cotizacion) solo cuenta como confiable si se permite
+    explícitamente. Una respuesta rota nunca es confiable.
+    """
     consultar = getattr(belo, "obtener_cotizacion", None)
     if consultar is None:
-        cotizaciones = dict(COTIZACIONES_RESPALDO)
-    else:
-        try:
-            cotizaciones = {"USD-ARS": Decimal(str(consultar("USD", "ARS")["tasa"]))}
-        except (KeyError, TypeError, ArithmeticError, ValueError):
-            return dict(COTIZACIONES_RESPALDO), False  # respuesta rota: se pregunta
-    return cotizaciones, cotizacion_es_confiable(cotizaciones)
+        return Cotizacion(dict(COTIZACIONES_RESPALDO), permitir_respaldo(), "sin_metodo")
+    try:
+        respuesta = consultar("USD", "ARS")
+        cotizaciones = {"USD-ARS": Decimal(str(respuesta["tasa"]))}
+        fuente = str(respuesta.get("fuente", "desconocida"))
+    except (KeyError, TypeError, AttributeError, ArithmeticError, ValueError):
+        return Cotizacion(dict(COTIZACIONES_RESPALDO), False, "invalida")
+    en_rango = cotizacion_es_confiable(cotizaciones)
+    if fuente == "api":
+        return Cotizacion(cotizaciones, en_rango, fuente)
+    return Cotizacion(cotizaciones, en_rango and permitir_respaldo(), fuente)
+
+
+def _avisar_cotizacion(op_id: str, cotizacion: Cotizacion) -> None:
+    """Si no se usó una cotización real de la API, la persona lo ve en la bitácora."""
+    if cotizacion.fuente == "api" and cotizacion.confiable:
+        return
+    tasa = cotizacion.cotizaciones.get("USD-ARS")
+    efecto = (
+        "aceptada por configuración del equipo" if cotizacion.confiable
+        else "no verificada: lo que dependa de ella pide tu aprobación"
+    )
+    registrar_evento(op_id, "cotizacion", f"Cotización USD-ARS {tasa} (fuente: {cotizacion.fuente}), {efecto}")
 
 
 def decidir_operacion(op_id: str, belo=None) -> Operacion:
@@ -70,14 +106,16 @@ def decidir_operacion(op_id: str, belo=None) -> Operacion:
     belo = belo or obtener_belo()
     reglas = obtener_reglas()
     saldos = [Saldo(**s) for s in belo.obtener_saldos()]
-    cotizaciones, confiable = obtener_cotizaciones(belo)
-    if not confiable:
+    cotizacion = obtener_cotizaciones(belo)
+    cotizaciones = cotizacion.cotizaciones
+    if not cotizacion.confiable:
         # Los totales del mes se calculan con el respaldo para no caerse; como el contexto
         # queda marcado "no confiable", el motor igual pide aprobación en lo que dependa de ella.
         cotizaciones = dict(COTIZACIONES_RESPALDO)
+    _avisar_cotizacion(op_id, cotizacion)
     ingreso = obtener_ingreso(operacion.ingreso_id) if operacion.ingreso_id else None
     contexto = contexto_desde_base(
-        reglas, cotizaciones, ingreso=ingreso, operacion_id=op_id, cotizacion_confiable=confiable
+        reglas, cotizaciones, ingreso=ingreso, operacion_id=op_id, cotizacion_confiable=cotizacion.confiable
     )
     decision = evaluar(operacion, reglas, saldos, contexto)
     try:

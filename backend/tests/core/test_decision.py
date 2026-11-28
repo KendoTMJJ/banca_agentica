@@ -20,10 +20,12 @@ from backend.core.reglas import guardar_reglas
 
 
 class BeloLectura:
-    def __init__(self, usd="1150.00", ars="80000.00", tasa=None):
+    """Belo falso. Por defecto da una cotización real de la API (1150, fuente "api")."""
+
+    def __init__(self, usd="1150.00", ars="80000.00", tasa="1150.00", fuente="api", sin_metodo=False):
         self.usd, self.ars = usd, ars
-        if tasa is not None:
-            self.obtener_cotizacion = lambda de, a: {"de": de, "a": a, "tasa": tasa}
+        if not sin_metodo:
+            self.obtener_cotizacion = lambda de, a: {"de": de, "a": a, "tasa": tasa, "fuente": fuente}
 
     def obtener_saldos(self):
         return [
@@ -153,16 +155,59 @@ def test_aprobar_y_rechazar_dejan_rastro(crear_operacion, decidir):
 # ---------------------------------------------------------------- cotización
 
 
-def test_cotizacion_de_belo_si_existe_y_respaldo_si_no():
-    assert obtener_cotizaciones(BeloLectura(tasa="1740.00")) == ({"USD-ARS": Decimal("1740.00")}, True)
-    assert obtener_cotizaciones(BeloLectura()) == (COTIZACIONES_RESPALDO, True)
+def test_cotizacion_de_la_api_es_confiable():
+    c = obtener_cotizaciones(BeloLectura(tasa="1740.00"))
+    assert (c.cotizaciones, c.confiable, c.fuente) == ({"USD-ARS": Decimal("1740.00")}, True, "api")
+
+
+@pytest.mark.parametrize("belo", [
+    BeloLectura(fuente="respaldo"),           # el simulador avisa que es respaldo
+    BeloLectura(sin_metodo=True),             # cliente sin obtener_cotizacion
+    BeloLectura(fuente=None),                 # no dice de dónde viene
+])
+def test_4_el_respaldo_no_es_confiable_por_defecto(belo, monkeypatch):
+    monkeypatch.delenv("PERMITIR_COTIZACION_RESPALDO", raising=False)
+    assert obtener_cotizaciones(belo).confiable is False
+
+
+def test_4_el_respaldo_se_puede_permitir_explicitamente(monkeypatch):
+    monkeypatch.setenv("PERMITIR_COTIZACION_RESPALDO", "true")
+    assert obtener_cotizaciones(BeloLectura(fuente="respaldo")).confiable is True
+    assert obtener_cotizaciones(BeloLectura(sin_metodo=True)).cotizaciones == COTIZACIONES_RESPALDO
+
+
+def test_4_con_respaldo_la_conversion_pide_aprobacion_y_queda_aviso(crear_operacion, monkeypatch):
+    from backend.core.bitacora import listar_eventos
+
+    monkeypatch.delenv("PERMITIR_COTIZACION_RESPALDO", raising=False)
+    op = crear_operacion(tipo="conversion", monto=Decimal("282.61"), moneda_destino="ARS", destino="cuenta_ars")
+    final = decidir_operacion(op.id, belo=BeloLectura(fuente="respaldo"))
+    assert final.estado == EstadoOperacion.REQUIERE_APROBACION
+    avisos = [e.mensaje for e in listar_eventos(operacion_id=op.id) if e.tipo == "cotizacion"]
+    assert avisos and "fuente: respaldo" in avisos[0] and "no verificada" in avisos[0]
+
+
+def test_4_con_respaldo_permitido_la_conversion_sale_auto_pero_avisa(crear_operacion, monkeypatch):
+    from backend.core.bitacora import listar_eventos
+
+    monkeypatch.setenv("PERMITIR_COTIZACION_RESPALDO", "true")
+    op = crear_operacion(tipo="conversion", monto=Decimal("282.61"), moneda_destino="ARS", destino="cuenta_ars")
+    assert decidir_operacion(op.id, belo=BeloLectura(fuente="respaldo")).estado == EstadoOperacion.APROBADA
+    assert any("aceptada por configuración" in e.mensaje for e in listar_eventos(operacion_id=op.id))
+
+
+def test_con_cotizacion_de_la_api_no_hay_aviso(crear_operacion):
+    from backend.core.bitacora import listar_eventos
+
+    op = crear_operacion(tipo="conversion", monto=Decimal("282.61"), moneda_destino="ARS", destino="cuenta_ars")
+    decidir_operacion(op.id, belo=BeloLectura())
+    assert not [e for e in listar_eventos(operacion_id=op.id) if e.tipo == "cotizacion"]
 
 
 @pytest.mark.parametrize("tasa", ["0", "-5", "1000000", "no-es-numero"])
 def test_cotizacion_anomala_no_es_confiable(tasa):
-    """Hallazgo 6."""
-    _, confiable = obtener_cotizaciones(BeloLectura(tasa=tasa))
-    assert confiable is False
+    """Reauditoría, hallazgo 6."""
+    assert obtener_cotizaciones(BeloLectura(tasa=tasa)).confiable is False
 
 
 def test_con_cotizacion_anomala_el_alquiler_pide_aprobacion(crear_operacion):
