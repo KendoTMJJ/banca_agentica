@@ -69,6 +69,8 @@ class FlujoFalso:
 
     def __init__(self):
         self.eventos, self.reanudados, self.falla_al_reanudar, self.falla_al_iniciar = [], [], False, False
+        self.estados: dict[str, dict] = {}
+        self.reiniciados = 0
 
     def iniciar(self, evento):
         self.eventos.append(evento)
@@ -82,6 +84,15 @@ class FlujoFalso:
         if thread_id == "hilo-inexistente":
             raise FlujoNoEncontrado(thread_id)
         self.reanudados.append(thread_id)
+
+    def estado(self, thread_id):
+        if thread_id not in self.estados:
+            raise FlujoNoEncontrado(thread_id)
+        return self.estados[thread_id]
+
+    def reiniciar(self):
+        self.reiniciados += 1
+        return 3
 
 
 @pytest.fixture
@@ -366,7 +377,7 @@ def test_reiniciar_vacia_todo(entorno, crear_operacion):
     cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "1000"})
     crear_operacion()
     cliente.put("/reglas", json={**cliente.get("/reglas").json(), "ingresos": {"porcentaje_impuestos": "15"}})
-    assert cliente.post("/demo/reiniciar").json() == {"ok": True}
+    assert cliente.post("/demo/reiniciar").json() == {"ok": True, "flujos_borrados": 3}
     assert listar_operaciones() == [] and belo.reiniciado == 1
     assert cliente.get("/reglas").json()["ingresos"]["porcentaje_impuestos"] == "20"
 
@@ -381,5 +392,98 @@ def test_la_api_usa_el_grafo_real():
 
     flujo = OBTENER_FLUJO_ORIGINAL()
     assert isinstance(flujo, deps.FlujoGrafo) and flujo.provisional is False
-    assert flujo._iniciar is grafo.iniciar_flujo and flujo._reanudar is grafo.reanudar_flujo
+    assert flujo._grafo is grafo
+    assert all(callable(getattr(grafo, f)) for f in ("iniciar_flujo", "reanudar_flujo", "estado_flujo", "obtener_grafo"))
     assert grafo.FlujoNoEncontrado.__name__ == "FlujoNoEncontrado"   # la API la reconoce por nombre
+
+
+# ---------------------------------------------------------------- flujos
+
+
+def _pausa(fase, *ops, terminado=False, ids=None):
+    return {"thread_id": "t", "terminado": terminado,
+            "esperando": [] if terminado else [{"fase": fase, "pendientes": [
+                {"op_id": o.id, "tipo": o.tipo.value, "estado": "requiere_aprobacion"} for o in ops]}],
+            "ids_operaciones": ids if ids is not None else [o.id for o in ops], "plan": {"fuente": "respaldo"}}
+
+
+def test_flujo_esperando_a_la_persona(entorno, crear_operacion, decidir):
+    cliente, _, flujo = entorno
+    alquiler = crear_operacion(agente="pagos", tipo="pago", monto=Decimal(350000), moneda="ARS",
+                               origen="cuenta_ars", destino="comercio:alquiler")
+    decidir(alquiler.id, "requiere_aprobacion")
+    flujo.estados["t"] = _pausa("pagos", alquiler)
+    r = cliente.get("/flujos/t").json()
+    assert (r["terminado"], r["fase"], r["esperando"]) == (False, "pagos", "persona")
+    assert r["pendientes"][0]["operacion"]["id"] == alquiler.id and r["pendientes"][0]["espera"] == "persona"
+    assert r["plan"] == {"fuente": "respaldo"}
+
+
+def test_flujo_relee_los_estados_de_la_base(entorno, crear_operacion, decidir):
+    cliente, _, flujo = entorno
+    op = crear_operacion()
+    decidir(op.id, "requiere_aprobacion")
+    flujo.estados["t"] = _pausa("ingresos", op)          # la pausa quedó con 'requiere_aprobacion'
+    cliente.post(f"/operaciones/{op.id}/rechazar")
+    r = cliente.get("/flujos/t").json()
+    assert r["pendientes"] == [] and r["esperando"] == "reanudar"
+    assert r["operaciones"][0]["estado"] == "rechazada"
+
+
+@pytest.mark.parametrize(("estado", "espera"), [("propuesta", "belo"), ("aprobada", "belo")])
+def test_flujo_esperando_a_belo(entorno, crear_operacion, decidir, estado, espera):
+    cliente, _, flujo = entorno
+    op = crear_operacion()
+    if estado == "aprobada":
+        decidir(op.id, "auto")
+    flujo.estados["t"] = _pausa("ingresos", op)
+    assert cliente.get("/flujos/t").json()["esperando"] == espera
+
+
+def test_flujo_terminado_y_operaciones_borradas_no_rompen(entorno, crear_operacion):
+    cliente, _, flujo = entorno
+    op = crear_operacion()
+    flujo.estados["t"] = _pausa("pagos", op, terminado=True, ids=[op.id, "borrada-al-reiniciar"])
+    r = cliente.get("/flujos/t").json()
+    assert r["terminado"] is True and r["esperando"] is None and [o["id"] for o in r["operaciones"]] == [op.id]
+
+
+def test_flujo_inexistente_da_404(entorno):
+    cliente, _, _ = entorno
+    assert cliente.get("/flujos/no-existe").status_code == 404
+
+
+def test_sin_grafo_el_flujo_provisional_da_404():
+    with pytest.raises(LookupError) as error:
+        deps.FlujoProvisional().estado("x")
+    assert deps.es_flujo_no_encontrado(error.value)
+
+
+def test_reiniciar_borra_todos_los_checkpoints_con_la_api_publica():
+    from types import SimpleNamespace
+
+    class Checkpointer:
+        def __init__(self):
+            self.hilos = {"a": 3, "b": 1}
+
+        def list(self, _config):
+            for hilo, n in self.hilos.items():
+                for _ in range(n):
+                    yield SimpleNamespace(config={"configurable": {"thread_id": hilo}})
+
+        def delete_thread(self, hilo):
+            self.hilos.pop(hilo)
+
+    cp = Checkpointer()
+    modulo = SimpleNamespace(obtener_grafo=lambda: SimpleNamespace(checkpointer=cp))
+    assert deps.FlujoGrafo(modulo).reiniciar() == 2 and cp.hilos == {}
+
+
+def test_simular_fallas_en_la_demo(entorno):
+    cliente, belo, _ = entorno
+    assert cliente.post("/demo/fallas", json={"modo": "timeout_despues"}).status_code == 501   # BeloFalso no lo tiene
+    belo.configurar_fallas = lambda modo: setattr(belo, "falla", modo)
+    assert cliente.post("/demo/fallas", json={"modo": "timeout_despues"}).json() == {"ok": True, "modo": "timeout_despues"}
+    assert belo.falla == "timeout_despues"
+    assert cliente.post("/demo/fallas", json={"modo": None}).json()["modo"] is None
+    assert cliente.post("/demo/fallas", json={"modo": "explotar"}).status_code == 422

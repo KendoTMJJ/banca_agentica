@@ -18,7 +18,7 @@ if os.getenv("BANCA_CARGAR_ENV", "true").lower() != "false":
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import consultas, demo, operaciones
+from backend.api import consultas, demo, flujos, operaciones
 from backend.api import dependencias as deps
 from backend.api.errores import registrar_manejadores
 from backend.core.db import inicializar_bd
@@ -53,6 +53,7 @@ app.add_middleware(
 registrar_manejadores(app)
 app.include_router(operaciones.router)
 app.include_router(consultas.router)
+app.include_router(flujos.router)
 app.include_router(demo.router)
 
 

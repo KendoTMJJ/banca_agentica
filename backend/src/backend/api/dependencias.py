@@ -15,9 +15,20 @@ from backend.belo import ClienteBelo, obtener_belo
 log = logging.getLogger("backend.api")
 
 
+class FlujoNoEncontrado(LookupError):
+    """Mismo nombre que la del grafo: la API reconoce ambas con es_flujo_no_encontrado()."""
+
+
+def es_flujo_no_encontrado(error: Exception) -> bool:
+    # Por nombre: la del grafo vive en agentes/grafo.py, que la API no importa directamente.
+    return type(error).__name__ == "FlujoNoEncontrado"
+
+
 class Flujo(Protocol):
     def iniciar(self, evento: dict) -> str: ...
     def reanudar(self, thread_id: str) -> None: ...
+    def estado(self, thread_id: str) -> dict: ...
+    def reiniciar(self) -> int: ...
 
 
 class FlujoProvisional:
@@ -35,28 +46,45 @@ class FlujoProvisional:
     def reanudar(self, thread_id: str) -> None:
         return None
 
+    def estado(self, thread_id: str) -> dict:
+        raise FlujoNoEncontrado(f"No hay un flujo con thread_id {thread_id} (grafo no conectado)")
+
+    def reiniciar(self) -> int:
+        return 0
+
 
 class FlujoGrafo:
-    """Adaptador al grafo real: backend.agentes.grafo.iniciar_flujo / reanudar_flujo."""
+    """Adaptador al grafo real (backend.agentes.grafo)."""
 
     provisional = False
 
-    def __init__(self, iniciar_flujo, reanudar_flujo) -> None:
-        self._iniciar, self._reanudar = iniciar_flujo, reanudar_flujo
+    def __init__(self, grafo) -> None:
+        self._grafo = grafo   # el módulo
 
     def iniciar(self, evento: dict) -> str:
-        return self._iniciar(evento)
+        return self._grafo.iniciar_flujo(evento)
 
     def reanudar(self, thread_id: str) -> None:
-        self._reanudar(thread_id)
+        self._grafo.reanudar_flujo(thread_id)
+
+    def estado(self, thread_id: str) -> dict:
+        return self._grafo.estado_flujo(thread_id)
+
+    def reiniciar(self) -> int:
+        """Borra todos los checkpoints (con la API pública del checkpointer). Devuelve cuántos flujos."""
+        checkpointer = self._grafo.obtener_grafo().checkpointer
+        hilos = {c.config["configurable"]["thread_id"] for c in checkpointer.list(None)}
+        for hilo in hilos:
+            checkpointer.delete_thread(hilo)
+        return len(hilos)
 
 
 def obtener_flujo() -> Flujo:
     try:
-        from backend.agentes.grafo import iniciar_flujo, reanudar_flujo
+        from backend.agentes import grafo
     except ImportError:
         return FlujoProvisional()
-    return FlujoGrafo(iniciar_flujo, reanudar_flujo)
+    return FlujoGrafo(grafo)
 
 
 def obtener_cliente_belo() -> ClienteBelo:

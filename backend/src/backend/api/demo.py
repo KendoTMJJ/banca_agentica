@@ -1,6 +1,7 @@
 """Disparadores de la demo. Solo la API los usa (la prueba de arquitectura se lo prohíbe a los agentes)."""
 
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -84,11 +85,11 @@ def procesar_ingreso(ingreso_id: str, flujo: FlujoDep):
 
 
 @router.post("/reiniciar")
-def reiniciar(belo: BeloDep):
-    """Vuelve al estado inicial: saldos de la semilla y base de datos vacía (reglas por defecto)."""
+def reiniciar(belo: BeloDep, flujo: FlujoDep):
+    """Vuelve al estado inicial: saldos de la semilla, base vacía (reglas por defecto) y sin flujos."""
     belo.reiniciar_demo()
     reiniciar_bd()
-    return {"ok": True}
+    return {"ok": True, "flujos_borrados": flujo.reiniciar()}
 
 
 class CobroTarjetaDemo(BaseModel):
@@ -105,3 +106,17 @@ def cobro_de_tarjeta(cuerpo: CobroTarjetaDemo, belo: BeloDep):
         raise HTTPException(status_code=501, detail="El simulador todavía no permite simular cobros de tarjeta")
     belo.simular_cobro_tarjeta(cuerpo.comercio, str(cuerpo.monto), cuerpo.moneda.value, cuerpo.descripcion)
     return {"ok": True}
+
+
+class FallaDemo(BaseModel):
+    modo: Literal["caida_antes", "timeout_despues"] | None
+
+
+@router.post("/fallas")
+def configurar_fallas(cuerpo: FallaDemo, belo: BeloDep):
+    """La próxima escritura en Belo falla una vez: "caida_antes" (no procesa) o "timeout_despues"
+    (procesa pero la respuesta se pierde → la operación queda 'desconocida' y se reconcilia)."""
+    if not hasattr(belo, "configurar_fallas"):
+        raise HTTPException(status_code=501, detail="El cliente de Belo no permite simular fallas")
+    belo.configurar_fallas(cuerpo.modo)
+    return {"ok": True, "modo": cuerpo.modo}
