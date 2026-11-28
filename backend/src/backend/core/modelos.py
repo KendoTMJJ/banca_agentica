@@ -98,6 +98,9 @@ class EstadoOperacion(StrEnum):
     APROBADA = "aprobada"
     RECHAZADA = "rechazada"
     EJECUTANDO = "ejecutando"
+    # Belo ejecuta en dos pasos y la persona aprueba en Belo: mientras tanto, la operación espera.
+    ESPERANDO_CONFIRMACION = "esperando_confirmacion"  # se confirmó en Belo; falta que la persona apruebe allí
+    ESPERANDO_PERSONA = "esperando_persona"  # el MCP no mueve plata a alcancías: la persona la tiene que mover
     EJECUTADA = "ejecutada"
     FALLIDA = "fallida"
     DESCONOCIDA = "desconocida"
@@ -127,10 +130,15 @@ TRANSICIONES_VALIDAS: dict[EstadoOperacion, set[EstadoOperacion]] = {
     EstadoOperacion.REQUIERE_APROBACION: {EstadoOperacion.APROBADA, EstadoOperacion.RECHAZADA},
     EstadoOperacion.APROBADA: {EstadoOperacion.EJECUTANDO},
     EstadoOperacion.EJECUTANDO: {
+        EstadoOperacion.ESPERANDO_CONFIRMACION,  # Belo pidió la aprobación de la persona
+        EstadoOperacion.ESPERANDO_PERSONA,  # instrucción para mover dinero a una alcancía
         EstadoOperacion.EJECUTADA,
         EstadoOperacion.FALLIDA,
-        EstadoOperacion.DESCONOCIDA,
+        EstadoOperacion.DESCONOCIDA,  # Belo no respondió al confirmar
     },
+    # Las resuelve el verificador al leer Belo: completada → ejecutada; rechazada o vencida → fallida.
+    EstadoOperacion.ESPERANDO_CONFIRMACION: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
+    EstadoOperacion.ESPERANDO_PERSONA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
     EstadoOperacion.DESCONOCIDA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
 }
 

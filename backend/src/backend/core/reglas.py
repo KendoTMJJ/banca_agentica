@@ -51,6 +51,10 @@ ESTADOS_COMPROMETIDOS = {
     EstadoOperacion.REQUIERE_APROBACION,  # la persona podría aprobarla
     EstadoOperacion.APROBADA,
     EstadoOperacion.EJECUTANDO,
+    # Esperan a la persona en Belo: la plata sigue en la cuenta, pero ya tiene dueño
+    # (un pago no puede usar la de los impuestos mientras ella no la movió a la alcancía).
+    EstadoOperacion.ESPERANDO_CONFIRMACION,
+    EstadoOperacion.ESPERANDO_PERSONA,
     EstadoOperacion.DESCONOCIDA,  # pudo haberse ejecutado: se cuenta por las dudas
     EstadoOperacion.EJECUTADA,
 }
