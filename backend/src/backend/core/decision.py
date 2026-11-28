@@ -7,6 +7,7 @@
 """
 
 import os
+import threading
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -131,6 +132,9 @@ def _avisar_cotizacion(op_id: str, cotizacion: Cotizacion) -> None:
     registrar_evento(op_id, "cotizacion", f"Cotización {par} {tasa} (fuente: {cotizacion.fuente}), {efecto}")
 
 
+_candado_motor = threading.Lock()
+
+
 def decidir_operacion(op_id: str, belo=None) -> Operacion:
     """Evalúa la propuesta con datos del núcleo y la lleva al estado que decidió el motor.
 
@@ -144,6 +148,18 @@ def decidir_operacion(op_id: str, belo=None) -> Operacion:
     operacion = obtener_operacion(op_id)
     if operacion.estado != EstadoOperacion.PROPUESTA:
         return operacion
+    # El motor decide de a una operación: leer lo comprometido y aplicar la decisión es un solo
+    # paso. Sin esto, dos flujos simultáneos podían aprobar 'auto' el mismo gasto fijo y pagarlo
+    # dos veces (cada uno veía al otro todavía en 'propuesta'). Vale para un proceso: correr la
+    # API con un solo worker.
+    with _candado_motor:
+        return _decidir(op_id, belo)
+
+
+def _decidir(op_id: str, belo) -> Operacion:
+    operacion = obtener_operacion(op_id)
+    if operacion.estado != EstadoOperacion.PROPUESTA:
+        return operacion  # otra corrida la decidió mientras esperaba el candado
     belo = belo or obtener_belo()
     reglas = obtener_reglas()
     try:
@@ -205,15 +221,16 @@ def aprobar_operacion(op_id: str, aprobado_por: str = "persona", comentario: str
     Lanza OperacionInvalida (HTTP 409) si aprobarla causaría un pago duplicado,
     y TransicionInvalida (HTTP 409) si ya fue decidida.
     """
-    op = obtener_operacion(op_id)
-    if _gasto_fijo_ya_en_curso(op):
-        raise OperacionInvalida(
-            f"Ya hay otro pago de '{nombre_comercio(op.destino)}' aprobado este mes; rechaza esta operación"
+    with _candado_motor:   # mismo candado que el motor: revisar duplicados y aprobar es un solo paso
+        op = obtener_operacion(op_id)
+        if _gasto_fijo_ya_en_curso(op):
+            raise OperacionInvalida(
+                f"Ya hay otro pago de '{nombre_comercio(op.destino)}' aprobado este mes; rechaza esta operación"
+            )
+        return transicionar(
+            op_id, EstadoOperacion.REQUIERE_APROBACION, EstadoOperacion.APROBADA,
+            mensaje=_mensaje_persona("aprobada", aprobado_por, comentario), llave=LLAVE_PERSONA,
         )
-    return transicionar(
-        op_id, EstadoOperacion.REQUIERE_APROBACION, EstadoOperacion.APROBADA,
-        mensaje=_mensaje_persona("aprobada", aprobado_por, comentario), llave=LLAVE_PERSONA,
-    )
 
 
 def rechazar_operacion(op_id: str, aprobado_por: str = "persona", comentario: str | None = None) -> Operacion:

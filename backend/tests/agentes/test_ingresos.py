@@ -728,3 +728,28 @@ def test_con_el_simulador_real_de_belo(belo, monkeypatch, tmp_path):
     salida = correr(registrar())
     assert montos(salida) == [Decimal("200.00"), Decimal("100.00"), Decimal("282.61")]
     assert todas_aprobadas(salida, cliente)
+
+
+def test_tras_un_cambio_de_pais_en_el_mes_igual_hay_tope_de_conversion(belo, monkeypatch, decidir, crear_operacion):
+    # Un pago en ARS ya comprometido este mes y ahora el mandato es en COP.
+    pago = crear_operacion(agente="pagos", tipo="pago", monto=Decimal(25000), moneda="ARS",
+                           origen="cuenta_ars", destino="comercio:internet")
+    decidir(pago.id, "auto")
+    colombia = Reglas.model_validate({
+        "moneda_local": "COP",
+        "pagos": {"comercios_permitidos": ["arriendo"],
+                  "gastos_fijos": [{"comercio": "arriendo", "monto": "1500000", "moneda": "COP"}]}})
+    monkeypatch.setattr(ingresos, "obtener_reglas", lambda: colombia)
+
+    class BeloCOP(BeloFalso):
+        def obtener_saldos(self):
+            return [{"cuenta": "cuenta_usd", "moneda": "USD", "disponible": "1150.00"},
+                    {"cuenta": "cuenta_cop", "moneda": "COP", "disponible": "0.00"}]
+
+        def obtener_cotizacion(self, de, a):
+            return {"tasa": "4000.00", "fuente": "api"}
+
+    lector, avisos = ingresos.LectorBelo(BeloCOP()), []
+    tope, tasa, _ = ingresos._calcular_tope(lector, colombia, ingresos._leer_saldos(lector, avisos), avisos)
+    assert tope is not None and tope > 0 and tasa == Decimal("4000.00")
+    assert not any("Falta una cotización" in a for a in avisos)

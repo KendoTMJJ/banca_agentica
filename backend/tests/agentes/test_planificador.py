@@ -196,15 +196,24 @@ def test_si_el_llm_falla_se_usa_el_plan_de_respaldo(belo, llm):
 
 
 def test_si_el_llm_tarda_se_usa_el_respaldo(belo, monkeypatch):
-    monkeypatch.setattr(planificador, "SEGUNDOS_MAXIMOS_LLM", 0.05)
-    monkeypatch.setattr(planificador.consultar_llm, "__defaults__", (0.05,))
+    monkeypatch.setenv("LLM_TIMEOUT_PLANIFICADOR", "0.05")
     salida, _ = correr(LLMFalso(plan(), demora=0.5))
     assert salida["plan"]["fuente"] == "respaldo"
     assert any("tardó" in e for e in salida["errores"])
 
 
+def test_si_el_modelo_configurado_no_se_puede_crear_se_usa_el_respaldo_con_aviso(belo, monkeypatch):
+    monkeypatch.setenv("MODELO_LLM", "proveedor_inexistente:modelo")
+    ingreso = registrar_ingreso("1000.00", "USD", "Estudio Norte")
+    evento = {"tipo": "ingreso", "ingreso_id": ingreso.id, "cliente": "x", "monto": "1000.00", "moneda": "USD"}
+    salida = nodo_planificador({"evento": evento}, CONFIG)
+    assert salida["plan"]["fuente"] == "respaldo"
+    assert any("No se pudo crear el modelo" in e for e in salida["errores"])
+
+
 def test_sin_modelo_configurado_el_nodo_usa_el_respaldo(belo, monkeypatch):
     monkeypatch.delenv("MODELO_LLM", raising=False)
+    monkeypatch.delenv("MODELO_LLM_PLANIFICADOR", raising=False)
     ingreso = registrar_ingreso("1000.00", "USD", "Estudio Norte")
     evento = {"tipo": "ingreso", "ingreso_id": ingreso.id, "cliente": "x", "monto": "1000.00", "moneda": "USD"}
     salida = nodo_planificador({"evento": evento}, CONFIG)
@@ -309,3 +318,10 @@ def test_el_prompt_es_general_y_en_espanol_neutro(belo):
     assert "Eres el planificador" in instrucciones  # tuteo neutro, no voseo
     assert '"moneda_local": "ARS"' in datos
     assert "cotizacion_usd_a_moneda_local" in datos
+
+@pytest.mark.parametrize(("ahorro", "conversion"), [("1e50", "187.97"), ("15", "1e40"), ("9" * 40, None)])
+def test_numeros_enormes_del_llm_no_rompen_el_flujo(belo, ahorro, conversion):
+    salida, _ = correr(LLMFalso(plan(ahorro=ahorro, conversion=conversion)))
+    ops = por_tipo(salida)
+    assert TipoOperacion.SEPARAR_IMPUESTOS in ops and TipoOperacion.AHORRO_RENDIMIENTO in ops
+    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto <= Decimal("250.00")   # nunca fuera del mandato

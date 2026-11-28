@@ -127,6 +127,19 @@ def inicializar_bd() -> None:
         _migrar(con)
 
 
+TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas")
+
+
+def reiniciar_bd() -> None:
+    """SOLO para la demo: borra todos los datos (operaciones, ingresos, ejecuciones,
+    bitácora y reglas) en una transacción. Las tablas quedan, vacías."""
+    inicializar_bd()
+    with transaccion() as con:
+        for tabla in TABLAS_DE_DATOS:
+            # Seguro: los nombres salen de la tupla constante TABLAS_DE_DATOS.
+            con.execute(f"DELETE FROM {tabla}")  # noqa: S608
+
+
 def _migrar(con: sqlite3.Connection) -> None:
     """Agrega columnas nuevas a bases creadas con una versión anterior del esquema."""
     columnas = {fila["name"] for fila in con.execute("PRAGMA table_info(operaciones)")}

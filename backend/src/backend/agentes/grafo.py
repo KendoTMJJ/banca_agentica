@@ -45,7 +45,6 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
-from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -249,14 +248,24 @@ def _config(thread_id: str) -> dict:
 def iniciar_flujo(evento: dict, grafo=None) -> str:
     """Arranca el flujo de un ingreso ya registrado por la API. Devuelve el ``thread_id``.
 
+    Idempotente: si el ingreso ya tiene flujo, lo retoma (o no hace nada si terminó).
+
     Corre hasta terminar o hasta la primera pausa (algo espera a la persona o a Belo).
     Lanza ``ValidationError`` (un ``ValueError``) si el evento es inválido: no se crea el flujo.
     """
-    EventoIngreso.model_validate(evento)
+    datos = EventoIngreso.model_validate(evento)
     grafo = grafo or obtener_grafo()
-    thread_id = str(uuid4())
+    # Un flujo por ingreso: reintentar (POST /demo/ingreso/{id}/procesar) retoma el mismo flujo en
+    # vez de abrir otro que quedaría colgado y propondría pagos con otras claves (pago doble).
+    thread_id = f"ingreso_{datos.ingreso_id}"
+    config = _config(thread_id)
     with _candado(thread_id):
-        grafo.invoke({"evento": evento, "plan": None, "ids_operaciones": [], "errores": []}, _config(thread_id))
+        foto = grafo.get_state(config)
+        if not foto.values:
+            grafo.invoke({"evento": evento, "plan": None, "ids_operaciones": [], "errores": []}, config)
+        elif foto.next:
+            en_pausa = any(tarea.interrupts for tarea in foto.tasks)
+            grafo.invoke(Command(resume=True) if en_pausa else None, config)
     return thread_id
 
 

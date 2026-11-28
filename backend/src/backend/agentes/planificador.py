@@ -26,11 +26,9 @@ Cómo se contiene al LLM:
 """
 
 import json
-import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as TiempoAgotado
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -46,6 +44,12 @@ from backend.agentes.ingresos import (
     _leer_saldos,
     _texto_porcentaje,
 )
+from backend.agentes.llm import (
+    invocar_estructurado,
+    modelo_configurado,
+    obtener_llm,
+    segundos_maximos,
+)
 from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import obtener_belo
 from backend.core.modelos import (
@@ -60,7 +64,6 @@ from backend.core.operaciones import obtener_por_clave
 from backend.core.reglas import comercios_pagados_en_mes, obtener_reglas
 
 DOS_DECIMALES = Decimal("0.01")
-SEGUNDOS_MAXIMOS_LLM = float(os.getenv("PLANIFICADOR_TIMEOUT", "20"))
 
 
 # ---------------------------------------------------------------- salida del LLM (lo que puede decir)
@@ -207,7 +210,7 @@ def construir_mensajes(evento: EventoIngreso, saldos: list[Saldo], reglas: Regla
             "moneda": reglas.pagos.limite_sin_aprobacion.moneda.value,
         },
     }
-    contenido = "<datos>\n" + json.dumps(datos, ensure_ascii=False, indent=2) + "\n</datos>"
+    contenido = "<datos>\n" + json.dumps(datos, ensure_ascii=False, indent=2).replace("<", r"\u003c") + "\n</datos>"
     return [SystemMessage(INSTRUCCIONES), HumanMessage(contenido)]
 
 
@@ -215,36 +218,14 @@ def construir_mensajes(evento: EventoIngreso, saldos: list[Saldo], reglas: Regla
 
 
 def crear_llm():
-    """Modelo configurado por entorno. None si no hay modelo (se usa el respaldo).
-
-    ``MODELO_LLM`` con el formato de ``init_chat_model``, p. ej. ``google_genai:gemini-3.5-flash-lite``.
-    La API key la lee el proveedor de ``backend/.env`` (nunca en el repo).
-    Sin ``temperature``: Gemini 3+ ya no acepta parámetros de muestreo.
-    """
-    modelo = os.getenv("MODELO_LLM")
-    if not modelo:
-        return None
-    # Import tardío: las pruebas y el respaldo no lo necesitan.
-    from langchain.chat_models import init_chat_model
-
-    return init_chat_model(modelo)
+    """Modelo del planificador según ``agentes/llm.py`` (``MODELO_LLM``). None → se usa el respaldo."""
+    return obtener_llm("planificador")
 
 
-def consultar_llm(llm, mensajes: list, segundos: float = SEGUNDOS_MAXIMOS_LLM) -> PlanLLM:
-    """Pide el plan estructurado con un tiempo máximo. Lanza excepción si falla o tarda."""
-    estructurado = llm.with_structured_output(PlanLLM)
-    with ThreadPoolExecutor(max_workers=1) as ejecutor:
-        futuro = ejecutor.submit(estructurado.invoke, mensajes)
-        try:
-            respuesta = futuro.result(timeout=segundos)
-        except TiempoAgotado:
-            futuro.cancel()
-            raise
-    if isinstance(respuesta, dict):
-        respuesta = PlanLLM.model_validate(respuesta)
-    if not isinstance(respuesta, PlanLLM):
-        raise TypeError("el LLM no devolvió un plan estructurado")
-    return respuesta
+def consultar_llm(llm, mensajes: list, segundos: float | None = None) -> PlanLLM:
+    """Pide el plan estructurado con un tiempo máximo real (``LLM_TIMEOUT``, leído en cada llamada).
+    Lanza excepción si falla o tarda."""
+    return invocar_estructurado(llm, PlanLLM, mensajes, segundos or segundos_maximos("planificador"))
 
 
 # ---------------------------------------------------------------- validación (Python manda)
@@ -252,13 +233,14 @@ def consultar_llm(llm, mensajes: list, segundos: float = SEGUNDOS_MAXIMOS_LLM) -
 
 def _decimal_estricto(texto: str | None) -> Decimal | None:
     """'15' → 15, '187.50' → 187.50. Más de 2 decimales, negativos o basura → None."""
-    if texto is None:
+    if texto is None or len(str(texto)) > 20:
         return None
     try:
         valor = Decimal(str(texto).strip().replace(",", "."))
-    except InvalidOperation:
-        return None
-    if not valor.is_finite() or valor < 0 or valor != valor.quantize(DOS_DECIMALES):
+        # quantize lanza InvalidOperation con números enormes ("1e50"): también es basura.
+        if not valor.is_finite() or valor < 0 or valor != valor.quantize(DOS_DECIMALES):
+            return None
+    except ArithmeticError:
         return None
     return valor
 
@@ -291,7 +273,7 @@ def validar_plan(
     razon_ahorro = _limpiar_texto(crudo.porcentaje_ahorro.razon, 200)
     if ahorro is None or not (limites.ahorro_minimo <= ahorro <= limites.ahorro_maximo):
         avisos.append(
-            f"El planificador propuso un ahorro inválido ({crudo.porcentaje_ahorro.valor!r}); uso tu regla."
+            f"El planificador propuso un ahorro inválido ({_limpiar_texto(str(crudo.porcentaje_ahorro.valor), 20)!r}); uso tu regla."
         )
         ahorro, razon_ahorro = None, ""
 
@@ -303,7 +285,7 @@ def validar_plan(
         conversion, razon_conversion = None, ""
     elif conversion is None or conversion > tope:
         avisos.append(
-            f"El planificador propuso convertir {crudo.monto_conversion_usd.valor!r} USD; uso el tope del núcleo ({tope} USD)."
+            f"El planificador propuso convertir {_limpiar_texto(str(crudo.monto_conversion_usd.valor), 20)!r} USD; uso el tope del núcleo ({tope} USD)."
         )
         conversion, razon_conversion = None, ""
 
@@ -377,6 +359,9 @@ def planificar(
 ) -> PlanFinanciero:
     """Pide el plan al LLM y lo valida. Ante cualquier falla, plan de respaldo."""
     if llm is None:
+        if modelo_configurado("planificador"):
+            avisos.append("No se pudo crear el modelo de IA configurado; uso el plan de respaldo.")
+            return plan_de_respaldo(pendientes, "el modelo de IA configurado no está disponible.")
         return plan_de_respaldo(pendientes, "no hay un modelo de IA configurado.")
     try:
         crudo = consultar_llm(llm, construir_mensajes(evento, saldos, reglas, limites, pendientes))
@@ -389,7 +374,11 @@ def planificar(
     except Exception as error:  # noqa: BLE001 — cualquier falla del proveedor termina en el respaldo
         avisos.append(f"El planificador no respondió ({type(error).__name__}); uso el plan de respaldo.")
         return plan_de_respaldo(pendientes, "la IA no respondió.")
-    return validar_plan(crudo, evento, saldos, limites, pendientes, avisos)
+    try:
+        return validar_plan(crudo, evento, saldos, limites, pendientes, avisos)
+    except Exception as error:  # noqa: BLE001 — un plan que no se puede validar nunca rompe el flujo
+        avisos.append(f"No pude validar el plan de la IA ({type(error).__name__}); uso el plan de respaldo.")
+        return plan_de_respaldo(pendientes, "el plan de la IA no se pudo validar.")
 
 
 def nodo_planificador(estado: dict, config: RunnableConfig) -> dict:
