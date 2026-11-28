@@ -17,6 +17,7 @@ from backend.core.ingresos import obtener_ingreso
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
     EstadoOperacion,
+    Moneda,
     Operacion,
     OperacionInvalida,
     Saldo,
@@ -32,13 +33,41 @@ from backend.core.reglas import (
     obtener_reglas,
 )
 
-# Valor fijo para calcular totales cuando no hay cotización utilizable. NUNCA se trata
-# como confiable salvo que el equipo lo permita (PERMITIR_COTIZACION_RESPALDO=true).
-COTIZACIONES_RESPALDO = {"USD-ARS": Decimal("1150.00")}
+# Valores fijos para calcular totales cuando no hay cotización utilizable. NUNCA se tratan
+# como confiables salvo que el equipo lo permita (PERMITIR_COTIZACION_RESPALDO=true).
+RESPALDO_POR_MONEDA = {
+    Moneda.ARS: Decimal("1150.00"),
+    Moneda.BRL: Decimal("5.50"),
+    Moneda.COP: Decimal("3400.00"),
+    Moneda.PEN: Decimal("3.40"),
+    Moneda.MXN: Decimal("19.00"),
+    Moneda.CLP: Decimal("1000.00"),
+    Moneda.BOB: Decimal("11.70"),
+}
 
-# Rango razonable por par. Fuera de él la cotización se considera anómala (dato corrupto,
-# error de la API) y el motor pide aprobación en vez de aprobar solo.
-RANGOS_RAZONABLES = {"USD-ARS": (Decimal(300), Decimal(10000))}
+
+def cotizaciones_respaldo(moneda_local: Moneda = Moneda.ARS) -> dict[str, Decimal]:
+    return {f"USD-{moneda_local}": RESPALDO_POR_MONEDA[Moneda(moneda_local)]}
+
+
+COTIZACIONES_RESPALDO = cotizaciones_respaldo(Moneda.ARS)  # compatibilidad
+
+
+def respaldo_todas_las_monedas() -> dict[str, Decimal]:
+    """Solo para SUMAR lo ya comprometido en otras monedas (nunca para decidir)."""
+    return {f"USD-{moneda}": valor for moneda, valor in RESPALDO_POR_MONEDA.items()}
+
+# Rango razonable por par (USD → moneda local). Fuera de él la cotización se considera
+# anómala (dato corrupto, error de la API) y el motor pide aprobación en vez de aprobar solo.
+RANGOS_RAZONABLES = {
+    "USD-ARS": (Decimal(300), Decimal(10000)),
+    "USD-BRL": (Decimal(2), Decimal(20)),
+    "USD-COP": (Decimal(1500), Decimal(10000)),
+    "USD-PEN": (Decimal("1.5"), Decimal(10)),
+    "USD-MXN": (Decimal(8), Decimal(50)),
+    "USD-CLP": (Decimal(400), Decimal(2500)),
+    "USD-BOB": (Decimal(5), Decimal(40)),
+}
 
 
 class Cotizacion(NamedTuple):
@@ -63,24 +92,27 @@ def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
     return True
 
 
-def obtener_cotizaciones(belo) -> Cotizacion:
-    """Cotización de Belo con su procedencia.
+def obtener_cotizaciones(belo, moneda_local: Moneda | str = Moneda.ARS) -> Cotizacion:
+    """Cotización USD → moneda local de Belo, con su procedencia.
 
-    Solo es confiable si viene de la API ("fuente": "api") y está en rango. El respaldo
-    (o un cliente sin obtener_cotizacion) solo cuenta como confiable si se permite
-    explícitamente. Una respuesta rota nunca es confiable.
+    Solo es confiable si viene de la API ("fuente": "api") y está en el rango de ese par.
+    El respaldo (o un cliente sin obtener_cotizacion) solo cuenta como confiable si se
+    permite explícitamente. Una respuesta rota nunca es confiable.
     """
+    moneda_local = Moneda(moneda_local)
+    par = f"USD-{moneda_local}"
+    respaldo = cotizaciones_respaldo(moneda_local)
     consultar = getattr(belo, "obtener_cotizacion", None)
     if consultar is None:
-        return Cotizacion(dict(COTIZACIONES_RESPALDO), permitir_respaldo(), "sin_metodo")
+        return Cotizacion(respaldo, permitir_respaldo(), "sin_metodo")
     try:
-        respuesta = consultar("USD", "ARS")
-        cotizaciones = {"USD-ARS": Decimal(str(respuesta["tasa"]))}
+        respuesta = consultar("USD", moneda_local.value)
+        cotizaciones = {par: Decimal(str(respuesta["tasa"]))}
         fuente = str(respuesta.get("fuente", "desconocida"))
     except (KeyError, TypeError, AttributeError, ArithmeticError, ValueError, ErrorBeloNoDisponible):
         # Respuesta rota o Belo sin responder la cotización: se sigue, pero nada que dependa
         # de ella se aprueba solo.
-        return Cotizacion(dict(COTIZACIONES_RESPALDO), False, "invalida")
+        return Cotizacion(respaldo, False, "invalida")
     en_rango = cotizacion_es_confiable(cotizaciones)
     if fuente == "api":
         return Cotizacion(cotizaciones, en_rango, fuente)
@@ -91,12 +123,12 @@ def _avisar_cotizacion(op_id: str, cotizacion: Cotizacion) -> None:
     """Si no se usó una cotización real de la API, la persona lo ve en la bitácora."""
     if cotizacion.fuente == "api" and cotizacion.confiable:
         return
-    tasa = cotizacion.cotizaciones.get("USD-ARS")
+    par, tasa = next(iter(cotizacion.cotizaciones.items()))
     efecto = (
         "aceptada por configuración del equipo" if cotizacion.confiable
         else "no verificada: lo que dependa de ella pide tu aprobación"
     )
-    registrar_evento(op_id, "cotizacion", f"Cotización USD-ARS {tasa} (fuente: {cotizacion.fuente}), {efecto}")
+    registrar_evento(op_id, "cotizacion", f"Cotización {par} {tasa} (fuente: {cotizacion.fuente}), {efecto}")
 
 
 def decidir_operacion(op_id: str, belo=None) -> Operacion:
@@ -120,16 +152,19 @@ def decidir_operacion(op_id: str, belo=None) -> Operacion:
         # Sin saldos no se puede decidir: la propuesta queda en 'propuesta' y se puede retomar.
         registrar_evento(op_id, "error", "Belo no respondió al leer los saldos; la propuesta queda sin decidir")
         raise ErrorBeloNoDisponible("No se pudieron leer los saldos de Belo; reintentar más tarde") from error
-    cotizacion = obtener_cotizaciones(belo)
+    cotizacion = obtener_cotizaciones(belo, reglas.moneda_local)
     cotizaciones = cotizacion.cotizaciones
     if not cotizacion.confiable:
         # Los totales del mes se calculan con el respaldo para no caerse; como el contexto
         # queda marcado "no confiable", el motor igual pide aprobación en lo que dependa de ella.
-        cotizaciones = dict(COTIZACIONES_RESPALDO)
+        cotizaciones = cotizaciones_respaldo(reglas.moneda_local)
     _avisar_cotizacion(op_id, cotizacion)
     ingreso = obtener_ingreso(operacion.ingreso_id) if operacion.ingreso_id else None
     contexto = contexto_desde_base(
-        reglas, cotizaciones, ingreso=ingreso, operacion_id=op_id, cotizacion_confiable=cotizacion.confiable
+        reglas, cotizaciones, ingreso=ingreso, operacion_id=op_id, cotizacion_confiable=cotizacion.confiable,
+        # Para sumar lo comprometido en otras monedas (cambio de país) alcanza con un valor
+        # aproximado; la moneda local usa la cotización real.
+        cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
     )
     decision = evaluar(operacion, reglas, saldos, contexto)
     try:

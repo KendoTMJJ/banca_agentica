@@ -52,9 +52,29 @@ CUENTAS_AHORRO = {"rendimiento_usdc"}
 
 
 class Moneda(StrEnum):
-    ARS = "ARS"
     USD = "USD"
     USDC = "USDC"
+    ARS = "ARS"  # Argentina · ARGt
+    BRL = "BRL"  # Brasil · BRAt
+    COP = "COP"  # Colombia · COLt
+    PEN = "PEN"  # Perú · PERt
+    MXN = "MXN"  # México · MEXt
+    CLP = "CLP"  # Chile · CHLt
+    BOB = "BOB"  # Bolivia · BOLt
+
+
+MONEDAS_DOLAR = {Moneda.USD, Moneda.USDC}
+MONEDAS_LOCALES = set(Moneda) - MONEDAS_DOLAR
+
+
+def cuenta_operativa(moneda: Moneda | str) -> str | None:
+    """Cuenta desde la que se opera en cada moneda: `cuenta_usd`, `cuenta_ars`, `cuenta_cop`…
+
+    Convención única para agentes y simulador. USDC no tiene: es el ahorro (`rendimiento_usdc`),
+    una cuenta protegida que nunca es origen automático.
+    """
+    moneda = Moneda(moneda)
+    return None if moneda == Moneda.USDC else f"cuenta_{moneda.value.lower()}"
 
 
 class Agente(StrEnum):
@@ -179,13 +199,15 @@ class Operacion(BaseModel):
     def model_post_init(self, _contexto) -> None:
         # La clave se genera UNA sola vez, al crear la propuesta.
         if not self.clave_idempotencia:
-            self.clave_idempotencia = clave_de_intencion(self.tipo, self.id, self.ingreso_id)
+            self.clave_idempotencia = clave_de_intencion(
+                self.tipo, self.id, self.ingreso_id)
 
     def payload(self) -> dict:
         """Campos que definen la operación (para el hash de idempotencia)."""
         return {
             "tipo": self.tipo.value,
-            "monto": str(normalizar_monto(self.monto)),  # "200" y "200.00" = mismo hash
+            # "200" y "200.00" = mismo hash
+            "monto": str(normalizar_monto(self.monto)),
             "moneda": self.moneda.value,
             "moneda_destino": self.moneda_destino.value if self.moneda_destino else None,
             "origen": self.origen,
@@ -231,22 +253,26 @@ class ReglasIngresos(BaseModel):
         (se conserva exactamente el comportamiento que la persona había aprobado)."""
         if isinstance(datos, dict) and "porcentaje_ahorro" in datos \
                 and "ahorro_minimo" not in datos and "ahorro_maximo" not in datos:
-            datos = {**datos, "ahorro_minimo": datos["porcentaje_ahorro"], "ahorro_maximo": datos["porcentaje_ahorro"]}
+            datos = {
+                **datos, "ahorro_minimo": datos["porcentaje_ahorro"], "ahorro_maximo": datos["porcentaje_ahorro"]}
         return datos
 
     @field_validator("destino_ahorro")
     @classmethod
     def _cuenta_de_ahorro(cls, valor: str) -> str:
         if valor not in CUENTAS_AHORRO:
-            raise ValueError(f"El ahorro solo puede ir a: {sorted(CUENTAS_AHORRO)}")
+            raise ValueError(
+                f"El ahorro solo puede ir a: {sorted(CUENTAS_AHORRO)}")
         return valor
 
     @model_validator(mode="after")
     def _rangos_coherentes(self):
         if not self.ahorro_minimo <= self.porcentaje_ahorro <= self.ahorro_maximo:
-            raise ValueError("El ahorro debe cumplir: mínimo <= porcentaje de respaldo <= máximo")
+            raise ValueError(
+                "El ahorro debe cumplir: mínimo <= porcentaje de respaldo <= máximo")
         if self.porcentaje_impuestos + self.ahorro_maximo > 100:
-            raise ValueError("Impuestos + ahorro máximo no pueden superar el 100% del ingreso")
+            raise ValueError(
+                "Impuestos + ahorro máximo no pueden superar el 100% del ingreso")
         return self
 
 
@@ -256,7 +282,8 @@ class GastoFijo(BaseModel):
     comercio: str
     monto: Decimal = Field(gt=0)
     moneda: Moneda
-    prioridad: int = Field(default=3, ge=1, le=5)  # 1 = lo primero si no alcanza (lo usa el planificador)
+    # 1 = lo primero si no alcanza (lo usa el planificador)
+    prioridad: int = Field(default=3, ge=1, le=5)
 
     @field_validator("monto")
     @classmethod
@@ -266,23 +293,31 @@ class GastoFijo(BaseModel):
 
 def _gastos_fijos_demo() -> list[GastoFijo]:
     return [
-        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD, prioridad=4),
-        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD, prioridad=2),
-        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS, prioridad=5),
+        GastoFijo(comercio="alquiler", monto=Decimal(
+            350000), moneda=Moneda.ARS, prioridad=1),
+        GastoFijo(comercio="internet", monto=Decimal(
+            25000), moneda=Moneda.ARS, prioridad=1),
+        GastoFijo(comercio="streaming_plus", monto=Decimal(
+            "9.99"), moneda=Moneda.USD, prioridad=4),
+        GastoFijo(comercio="adobe", monto=Decimal(
+            "22.99"), moneda=Moneda.USD, prioridad=2),
+        GastoFijo(comercio="gimnasio", monto=Decimal(
+            30000), moneda=Moneda.ARS, prioridad=5),
     ]
 
 
 class ReglasPagos(BaseModel):
     limite_sin_aprobacion: MontoConMoneda = Field(
-        default_factory=lambda: MontoConMoneda(monto=Decimal("50.00"), moneda=Moneda.USD)
+        default_factory=lambda: MontoConMoneda(
+            monto=Decimal("50.00"), moneda=Moneda.USD)
     )
     presupuesto_mensual: MontoConMoneda = Field(
-        default_factory=lambda: MontoConMoneda(monto=Decimal("800.00"), moneda=Moneda.USD)
+        default_factory=lambda: MontoConMoneda(
+            monto=Decimal("800.00"), moneda=Moneda.USD)
     )
     comercios_permitidos: list[str] = Field(
-        default_factory=lambda: ["alquiler", "internet", "streaming_plus", "adobe", "gimnasio"]
+        default_factory=lambda: ["alquiler", "internet",
+                                 "streaming_plus", "adobe", "gimnasio"]
     )
     gastos_fijos: list[GastoFijo] = Field(default_factory=_gastos_fijos_demo)
 
@@ -291,7 +326,8 @@ class ReglasPagos(BaseModel):
         comercios = [g.comercio for g in self.gastos_fijos]
         fuera = sorted(set(comercios) - set(self.comercios_permitidos))
         if fuera:
-            raise ValueError(f"Gastos fijos de comercios no permitidos: {fuera}")
+            raise ValueError(
+                f"Gastos fijos de comercios no permitidos: {fuera}")
         if len(comercios) != len(set(comercios)):
             raise ValueError("Cada comercio puede tener un solo gasto fijo")
         return self
@@ -315,10 +351,12 @@ class ReglasSeguridad(BaseModel):
     """
 
     saldo_minimo: list[MontoConMoneda] = Field(
-        default_factory=lambda: [MontoConMoneda(monto=Decimal(100), moneda=Moneda.USD)]
+        default_factory=lambda: [MontoConMoneda(
+            monto=Decimal(100), moneda=Moneda.USD)]
     )
     tope_diario_automatico: MontoConMoneda = Field(
-        default_factory=lambda: MontoConMoneda(monto=Decimal(300), moneda=Moneda.USD)
+        default_factory=lambda: MontoConMoneda(
+            monto=Decimal(300), moneda=Moneda.USD)
     )
 
     @model_validator(mode="after")
@@ -340,6 +378,31 @@ class Reglas(BaseModel):
     pagos: ReglasPagos = Field(default_factory=ReglasPagos)
     riesgo: ReglasRiesgo = Field(default_factory=ReglasRiesgo)
     seguridad: ReglasSeguridad = Field(default_factory=ReglasSeguridad)
+
+    @model_validator(mode="after")
+    def _monedas_coherentes(self):
+        """Un mandato maneja dos monedas: dólares (USD/USDC) y SU moneda local.
+
+        Así el motor siempre tiene la cotización que necesita (USD → moneda local) y
+        nunca mezcla, por ejemplo, gastos en pesos argentinos con un mandato en Colombia.
+        """
+        if self.moneda_local not in MONEDAS_LOCALES:
+            raise ValueError(
+                f"La moneda local debe ser una de: {sorted(MONEDAS_LOCALES)}")
+        permitidas = MONEDAS_DOLAR | {self.moneda_local}
+        usadas = {
+            "gastos fijos": {g.moneda for g in self.pagos.gastos_fijos},
+            "límite sin aprobación": {self.pagos.limite_sin_aprobacion.moneda},
+            "presupuesto mensual": {self.pagos.presupuesto_mensual.moneda},
+            "colchón": {m.moneda for m in self.seguridad.saldo_minimo},
+            "tope diario": {self.seguridad.tope_diario_automatico.moneda},
+        }
+        for donde, monedas in usadas.items():
+            ajenas = sorted(monedas - permitidas)
+            if ajenas:
+                raise ValueError(
+                    f"{donde}: {ajenas} no es USD ni tu moneda local ({self.moneda_local})")
+        return self
 
 
 # ---------------------------------------------------------------- ingresos

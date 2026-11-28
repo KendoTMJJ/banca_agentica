@@ -466,16 +466,24 @@ def contexto_desde_base(
     operacion_id: str | None = None,
     cotizacion_confiable: bool = True,
     referencia: datetime | None = None,
+    cotizaciones_para_totales: dict[str, Decimal] | None = None,
 ) -> ContextoEvaluacion:
-    """Arma el contexto con datos de la base, no con lo que diga el agente."""
+    """Arma el contexto con datos de la base, no con lo que diga el agente.
+
+    `cotizaciones` (las de la moneda local del mandato) son las que usa el motor para DECIDIR.
+    `cotizaciones_para_totales` solo sirve para SUMAR lo ya comprometido, que puede incluir
+    operaciones en otra moneda si la persona cambió de país (p. ej. pagos en ARS y ahora un
+    mandato en COP). Por defecto son las mismas.
+    """
+    totales = cotizaciones_para_totales or cotizaciones
     return ContextoEvaluacion(
         cotizaciones=cotizaciones,
         cotizacion_confiable=cotizacion_confiable,
         ingreso=ingreso,
         ingreso_ya_repartido=tipos_repartidos_del_ingreso(ingreso.id, operacion_id) if ingreso else set(),
-        gastado_en_mes=calcular_gastado_en_mes(reglas, cotizaciones, referencia),
+        gastado_en_mes=calcular_gastado_en_mes(reglas, totales, referencia),
         gastos_fijos_pagados=comercios_pagados_en_mes(referencia),
-        conversiones_en_curso=calcular_conversiones_en_curso(reglas, cotizaciones),
+        conversiones_en_curso=calcular_conversiones_en_curso(reglas, totales),
         salidas_en_curso=calcular_salidas_en_curso(),
-        pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, cotizaciones, referencia),
+        pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, totales, referencia),
     )

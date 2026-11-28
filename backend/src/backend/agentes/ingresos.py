@@ -315,7 +315,7 @@ def _calcular_tope(
         return sin_tope
     # El núcleo nunca lanza aquí: ante Belo caído o una respuesta rota devuelve fuente="invalida".
     # Se leen los campos por nombre para no depender del orden de la tupla.
-    cotizacion = obtener_cotizaciones(belo)
+    cotizacion = obtener_cotizaciones(belo, reglas.moneda_local)
     tasa = cotizacion.cotizaciones.get(f"{Moneda.USD}-{reglas.moneda_local}")
     if cotizacion.fuente == "invalida":
         avisos.append("Belo no respondió la cotización o la envió con un formato inválido.")

@@ -4,8 +4,9 @@ Propone el pago de cada gasto fijo del mandato que todavía no está comprometid
 
 - Lee ``obtener_reglas().pagos.gastos_fijos`` y descarta los de ``comercios_pagados_en_mes()``
   (pagados, en curso o esperando aprobación).
-- Cada pendiente sale con su monto exacto, desde la cuenta de su moneda
-  (``ARS → cuenta_ars``, ``USD → cuenta_usd``) hacia ``comercio:<nombre>``.
+- Cada pendiente sale con su monto exacto, desde la cuenta operativa de su moneda
+  (``cuenta_operativa``: ``USD → cuenta_usd``, ``ARS → cuenta_ars``, ``COP → cuenta_cop``…)
+  hacia ``comercio:<nombre>``. Funciona igual en los 7 países.
 - Si el planificador definió un ``orden_pagos``, lo respeta. Los comercios del orden que no
   son gastos fijos del mandato se ignoran (el LLM no puede agregar pagos), y los gastos fijos
   que el orden no menciona van al final, por prioridad (no se pierde ninguno).
@@ -31,19 +32,15 @@ from backend.core.modelos import (
     Agente,
     ClaveReutilizada,
     GastoFijo,
-    Moneda,
     Operacion,
     Reglas,
     TipoOperacion,
+    cuenta_operativa,
 )
 from backend.core.operaciones import guardar_operacion, obtener_por_clave
 from backend.core.reglas import comercios_pagados_en_mes, obtener_reglas
 
 PREFIJO_COMERCIO = "comercio:"
-CUENTA_POR_MONEDA: dict[Moneda, str] = {
-    Moneda.ARS: "cuenta_ars",
-    Moneda.USD: "cuenta_usd",
-}
 _ESPACIO_IDS = uuid5(NAMESPACE_URL, "banca-agentica/agentes/pagos")
 
 
@@ -76,14 +73,15 @@ def ordenar_gastos(gastos: list[GastoFijo], orden_pagos: list[str] | None) -> tu
     if not orden_pagos:
         return gastos, []
     por_comercio = {g.comercio: g for g in gastos}
+    gastos_del_mandato = set(por_comercio)
     ordenados: list[GastoFijo] = []
     ignorados: list[str] = []
     for comercio in orden_pagos:
         gasto = por_comercio.pop(comercio, None)
         if gasto is not None:
             ordenados.append(gasto)
-        elif comercio not in ignorados:
-            ignorados.append(comercio)
+        elif comercio not in gastos_del_mandato and comercio not in ignorados:
+            ignorados.append(comercio)  # un repetido sí es gasto fijo: no se cuenta como ignorado
     # Los que el plan no mencionó siguen por prioridad (los repetidos ya salieron del dict).
     ordenados.extend(g for g in gastos if g.comercio in por_comercio)
     return ordenados, ignorados
@@ -106,7 +104,7 @@ def proponer_pagos(
     for gasto in gastos:
         if gasto.comercio in ya_pagados:
             continue
-        origen = CUENTA_POR_MONEDA.get(gasto.moneda)
+        origen = cuenta_operativa(gasto.moneda)
         if origen is None:
             avisos.append(f"No propongo el pago de {gasto.comercio}: no hay una cuenta para pagar en {gasto.moneda}.")
             continue
