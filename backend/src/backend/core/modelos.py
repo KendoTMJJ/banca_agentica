@@ -100,6 +100,24 @@ def transicion_valida(desde: EstadoOperacion, hacia: EstadoOperacion) -> bool:
     return hacia in TRANSICIONES_VALIDAS.get(desde, set())
 
 
+# Tipos que se hacen UNA vez por ingreso: su clave sale del ingreso, no de un id aleatorio.
+# Así, si dos corridas crean "los impuestos de este ingreso" a la vez, la base de datos
+# rechaza la segunda (UNIQUE sobre clave_idempotencia) en un solo paso atómico.
+TIPOS_POR_INGRESO = {"separar_impuestos", "ahorro_rendimiento", "conversion"}
+
+
+def clave_de_intencion(tipo: str, op_id: str, ingreso_id: str | None = None) -> str:
+    """Clave que identifica "la misma intención".
+
+    - Impuestos, ahorro y conversión de un ingreso: <tipo>_<ingreso_id> (una por ingreso).
+    - Todo lo demás (pagos, congelar tarjeta): <tipo>_<id> (una por propuesta).
+    """
+    tipo = getattr(tipo, "value", tipo)
+    if tipo in TIPOS_POR_INGRESO and ingreso_id:
+        return f"{tipo}_{ingreso_id}"
+    return f"{tipo}_{op_id}"
+
+
 # ---------------------------------------------------------------- operación
 
 
@@ -117,6 +135,7 @@ class Operacion(BaseModel):
     origen: str
     destino: str
     motivo: str
+    ingreso_id: str | None = None  # impuestos y ahorro: de qué ingreso registrado salen
     estado: EstadoOperacion = EstadoOperacion.PROPUESTA
     decision: TipoDecision | None = None
     regla_aplicada: str | None = None
@@ -134,7 +153,7 @@ class Operacion(BaseModel):
     def model_post_init(self, _contexto) -> None:
         # La clave se genera UNA sola vez, al crear la propuesta.
         if not self.clave_idempotencia:
-            self.clave_idempotencia = f"{self.tipo.value}_{self.id}"
+            self.clave_idempotencia = clave_de_intencion(self.tipo, self.id, self.ingreso_id)
 
     def payload(self) -> dict:
         """Campos que definen la operación (para el hash de idempotencia)."""
@@ -176,6 +195,29 @@ class ReglasIngresos(BaseModel):
         return self
 
 
+class GastoFijo(BaseModel):
+    """Un pago mensual que la persona autoriza al agente (CONTRATOS §9)."""
+
+    comercio: str
+    monto: Decimal = Field(gt=0)
+    moneda: Moneda
+
+    @field_validator("monto")
+    @classmethod
+    def _dos_decimales(cls, valor: Decimal) -> Decimal:
+        return normalizar_monto(valor)
+
+
+def _gastos_fijos_demo() -> list[GastoFijo]:
+    return [
+        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS),
+        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS),
+        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD),
+        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD),
+        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS),
+    ]
+
+
 class ReglasPagos(BaseModel):
     limite_sin_aprobacion: MontoConMoneda = Field(
         default_factory=lambda: MontoConMoneda(monto=Decimal("50.00"), moneda=Moneda.USD)
@@ -186,6 +228,20 @@ class ReglasPagos(BaseModel):
     comercios_permitidos: list[str] = Field(
         default_factory=lambda: ["alquiler", "internet", "streaming_plus", "adobe", "gimnasio"]
     )
+    gastos_fijos: list[GastoFijo] = Field(default_factory=_gastos_fijos_demo)
+
+    @model_validator(mode="after")
+    def _gastos_de_comercios_permitidos(self):
+        comercios = [g.comercio for g in self.gastos_fijos]
+        fuera = sorted(set(comercios) - set(self.comercios_permitidos))
+        if fuera:
+            raise ValueError(f"Gastos fijos de comercios no permitidos: {fuera}")
+        if len(comercios) != len(set(comercios)):
+            raise ValueError("Cada comercio puede tener un solo gasto fijo")
+        return self
+
+    def gasto_fijo(self, comercio: str) -> GastoFijo | None:
+        return next((g for g in self.gastos_fijos if g.comercio == comercio), None)
 
 
 class ReglasRiesgo(BaseModel):
@@ -200,6 +256,29 @@ class Reglas(BaseModel):
     ingresos: ReglasIngresos = Field(default_factory=ReglasIngresos)
     pagos: ReglasPagos = Field(default_factory=ReglasPagos)
     riesgo: ReglasRiesgo = Field(default_factory=ReglasRiesgo)
+
+
+# ---------------------------------------------------------------- ingresos
+
+
+class Ingreso(BaseModel):
+    """Un ingreso registrado por el NÚCLEO cuando llega el evento.
+
+    Impuestos y ahorro se calculan sobre este registro (por su id), nunca sobre
+    un monto que envíe el agente.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    monto: Decimal = Field(gt=0)
+    moneda: Moneda
+    cliente: str
+    descripcion: str = ""  # dato externo: nunca se usa en cálculos
+    creado_en: datetime = Field(default_factory=ahora)
+
+    @field_validator("monto")
+    @classmethod
+    def _dos_decimales(cls, valor: Decimal) -> Decimal:
+        return normalizar_monto(valor)
 
 
 # ---------------------------------------------------------------- Belo, bitácora, idempotencia

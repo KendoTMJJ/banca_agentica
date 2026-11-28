@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 
+from backend.core._llaves import LLAVE_MOTOR
 from backend.core.db import configurar_bd, inicializar_bd
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import Decision, Operacion, TipoDecision
@@ -37,9 +38,11 @@ def crear_operacion():
 
 @pytest.fixture
 def decidir():
-    """Simula la decisión del motor de reglas (la única forma de salir de 'propuesta')."""
+    """Simula la decisión del motor de reglas. Las pruebas usan la llave del motor;
+    los agentes no pueden (lo verifica test_arquitectura.py)."""
     def _decidir(op_id: str, tipo: str = "auto", regla: str = "prueba") -> Operacion:
-        return aplicar_decision(op_id, Decision(decision=TipoDecision(tipo), regla_aplicada=regla, detalle="prueba"))
+        decision = Decision(decision=TipoDecision(tipo), regla_aplicada=regla, detalle="prueba")
+        return aplicar_decision(op_id, decision, llave=LLAVE_MOTOR)
 
     return _decidir
 

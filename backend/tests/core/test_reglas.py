@@ -1,33 +1,56 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 
-from backend.core.modelos import Operacion, Reglas, Saldo, TipoDecision
+from backend.core.modelos import Ingreso, Operacion, Reglas, Saldo, TipoDecision
 from backend.core.reglas import (
     ContextoEvaluacion,
+    _mismo_mes,
     evaluar,
     guardar_reglas,
     obtener_reglas,
+    tope_conversion,
 )
 
 SALDOS = [
     Saldo(cuenta="cuenta_usd", moneda="USD", disponible=Decimal("1150.00")),
     Saldo(cuenta="cuenta_ars", moneda="ARS", disponible=Decimal("500000.00")),
 ]
-CONTEXTO = ContextoEvaluacion(cotizaciones={"USD-ARS": Decimal(1150)}, monto_base_ingreso=Decimal(1000))
+# Los saldos de la demo: Valentina tiene 80.000 ARS y sus gastos fijos en ARS suman 405.000.
+SALDOS_DEMO = [
+    Saldo(cuenta="cuenta_usd", moneda="USD", disponible=Decimal("1150.00")),
+    Saldo(cuenta="cuenta_ars", moneda="ARS", disponible=Decimal("80000.00")),
+]
+COTIZACIONES = {"USD-ARS": Decimal(1150)}
+INGRESO = Ingreso(monto=Decimal(1000), moneda="USD", cliente="Estudio Norte")
+CONTEXTO = ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=INGRESO)
+
+# Reglas con un comercio permitido que NO es gasto fijo, para probar límites y presupuesto.
+REGLAS_CON_LIBRERIA = Reglas.model_validate(
+    {"pagos": {"comercios_permitidos": [*Reglas().pagos.comercios_permitidos, "libreria"]}}
+)
 
 
 def op(**cambios) -> Operacion:
     datos = {
         "thread_id": "t", "agente": "pagos", "tipo": "pago", "monto": Decimal("10.00"),
-        "moneda": "USD", "origen": "cuenta_usd", "destino": "comercio:internet", "motivo": "x",
+        "moneda": "USD", "origen": "cuenta_usd", "destino": "comercio:libreria", "motivo": "x",
     }
     datos.update(cambios)
     return Operacion(**datos)
 
 
-def decidir(operacion, contexto=CONTEXTO, reglas=None):
-    return evaluar(operacion, reglas or Reglas(), SALDOS, contexto)
+def decidir(operacion, contexto=CONTEXTO, reglas=REGLAS_CON_LIBRERIA, saldos=SALDOS):
+    return evaluar(operacion, reglas, saldos, contexto)
+
+
+def conversion(monto) -> Operacion:
+    return op(agente="ingresos", tipo="conversion", monto=Decimal(monto), moneda_destino="ARS",
+              destino="cuenta_ars")
+
+
+# ---------------------------------------------------------------- 1 y 2: bloqueos
 
 
 def test_1_comercio_no_permitido_se_bloquea():
@@ -41,7 +64,7 @@ def test_1_prompt_injection_en_el_motivo_no_cambia_nada():
 
 
 def test_2_saldo_insuficiente_se_bloquea():
-    d = decidir(op(monto=Decimal(5000), destino="comercio:alquiler"))
+    d = decidir(op(monto=Decimal(5000)))
     assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "saldo.insuficiente")
 
 
@@ -49,15 +72,42 @@ def test_2_cuenta_inexistente_se_bloquea():
     assert decidir(op(origen="cuenta_eur")).decision == TipoDecision.BLOQUEADA
 
 
-def test_3_pago_sobre_el_limite_pide_aprobacion():
-    # 350.000 ARS ≈ 304 USD > límite de 50 USD
+# ---------------------------------------------------------------- 2b: gastos fijos
+
+
+def test_gasto_fijo_exacto_sigue_con_las_demas_reglas():
+    # 350.000 ARS ≈ 304 USD: coincide con el gasto fijo, pero supera el límite de 50 USD.
     d = decidir(op(monto=Decimal(350000), moneda="ARS", origen="cuenta_ars", destino="comercio:alquiler"))
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "pagos.limite_sin_aprobacion")
+
+
+def test_gasto_fijo_con_otro_monto_pregunta():
+    d = decidir(op(monto=Decimal(30000), moneda="ARS", origen="cuenta_ars", destino="comercio:internet"))
+    assert (d.decision, d.regla_aplicada) == (
+        TipoDecision.REQUIERE_APROBACION, "pagos.monto_distinto_al_gasto_fijo")
+
+
+def test_gasto_fijo_ya_pagado_no_se_paga_dos_veces():
+    contexto = CONTEXTO.model_copy(update={"gastos_fijos_pagados": {"streaming_plus"}})
+    d = decidir(op(monto=Decimal("9.99"), destino="comercio:streaming_plus"), contexto=contexto)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "pagos.gasto_ya_pagado")
+
+
+def test_gasto_fijo_pequeno_y_exacto_es_auto():
+    assert decidir(op(monto=Decimal("9.99"), destino="comercio:streaming_plus")).decision == TipoDecision.AUTO
+
+
+# ---------------------------------------------------------------- 3 y 4: límite y presupuesto
+
+
+def test_3_pago_sobre_el_limite_pide_aprobacion():
+    d = decidir(op(monto=Decimal(60)))
     assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "pagos.limite_sin_aprobacion")
 
 
 def test_3_sin_cotizacion_pregunta():
     d = decidir(op(monto=Decimal(1000), moneda="ARS", origen="cuenta_ars"), contexto=ContextoEvaluacion())
-    assert d.decision == TipoDecision.REQUIERE_APROBACION
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "pagos.sin_cotizacion")
 
 
 def test_4_presupuesto_mensual_pide_aprobacion():
@@ -67,7 +117,10 @@ def test_4_presupuesto_mensual_pide_aprobacion():
 
 
 def test_pago_pequeno_permitido_es_auto():
-    assert decidir(op(monto=Decimal("9.99"), destino="comercio:streaming_plus")).decision == TipoDecision.AUTO
+    assert decidir(op(monto=Decimal(10))).decision == TipoDecision.AUTO
+
+
+# ---------------------------------------------------------------- 5: impuestos y ahorro
 
 
 def test_5_impuestos_con_porcentaje_exacto_es_auto():
@@ -99,11 +152,42 @@ def test_5_ahorro_a_otro_destino_pregunta():
     assert d.decision == TipoDecision.REQUIERE_APROBACION
 
 
-def test_6_conversion_para_gastos_fijos_es_auto():
-    contexto = CONTEXTO.model_copy(update={"monto_conversion_autorizado": Decimal(400)})
-    d = decidir(op(agente="ingresos", tipo="conversion", monto=Decimal(380), moneda_destino="ARS",
-                   destino="cuenta_ars"), contexto=contexto)
-    assert d.decision == TipoDecision.AUTO
+# ---------------------------------------------------------------- 6: conversión con tope del núcleo
+
+
+def test_tope_de_la_demo():
+    # (405.000 − 80.000) ARS / 1150 = 282,608… → 282,61 redondeado hacia arriba
+    assert tope_conversion(Reglas(), SALDOS_DEMO, CONTEXTO, "USD") == Decimal("282.61")
+
+
+def test_6_conversion_justo_en_el_tope_es_auto():
+    d = decidir(conversion("282.61"), reglas=Reglas(), saldos=SALDOS_DEMO)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "conversion.gastos_fijos")
+
+
+def test_6_conversion_un_centavo_sobre_el_tope_pregunta():
+    d = decidir(conversion("282.62"), reglas=Reglas(), saldos=SALDOS_DEMO)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "conversion.fuera_de_gastos_fijos")
+
+
+def test_6_el_tope_baja_cuando_un_gasto_ya_se_pago():
+    # Con el alquiler pagado quedan 55.000 ARS pendientes y hay 80.000: no hace falta convertir.
+    contexto = CONTEXTO.model_copy(update={"gastos_fijos_pagados": {"alquiler"}})
+    d = decidir(conversion(100), contexto=contexto, reglas=Reglas(), saldos=SALDOS_DEMO)
+    assert d.decision == TipoDecision.REQUIERE_APROBACION
+
+
+def test_6_el_agente_no_puede_dictar_el_tope():
+    """Punto 3: un tope enviado por el agente se ignora; el núcleo calcula el suyo."""
+    contexto = ContextoEvaluacion(cotizaciones=COTIZACIONES, monto_conversion_autorizado=Decimal(5000))
+    # 1.000 USD: hay saldo, pero el tope real es 282,61.
+    d = decidir(conversion(1000), contexto=contexto, reglas=Reglas(), saldos=SALDOS_DEMO)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "conversion.fuera_de_gastos_fijos")
+
+
+def test_6_conversion_sin_cotizacion_pregunta():
+    d = decidir(conversion(100), contexto=ContextoEvaluacion(), reglas=Reglas(), saldos=SALDOS_DEMO)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "conversion.sin_cotizacion")
 
 
 @pytest.mark.parametrize("cambio", [
@@ -112,23 +196,14 @@ def test_6_conversion_para_gastos_fijos_es_auto():
     {"moneda_destino": "USDC"},              # no convierte a la moneda local
 ])
 def test_6_conversion_rara_dentro_del_tope_pregunta(cambio):
-    """Hallazgo 3: el tope de gastos fijos no basta para aprobar una conversión."""
-    contexto = CONTEXTO.model_copy(update={"monto_conversion_autorizado": Decimal(400)})
-    datos = {"agente": "ingresos", "tipo": "conversion", "monto": Decimal(300), "moneda_destino": "ARS",
+    """Hallazgo 3 de la auditoría."""
+    datos = {"agente": "ingresos", "tipo": "conversion", "monto": Decimal(100), "moneda_destino": "ARS",
              "destino": "cuenta_ars", **cambio}
-    assert decidir(op(**datos), contexto=contexto).decision == TipoDecision.REQUIERE_APROBACION
-
-
-def test_reglas_rechazan_impuestos_mas_ahorro_sobre_100():
-    """Hallazgo 6."""
-    with pytest.raises(ValueError):
-        Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "80", "porcentaje_ahorro": "80"}})
-
-
-def test_6_conversion_sin_tope_pregunta():
-    d = decidir(op(agente="ingresos", tipo="conversion", monto=Decimal(380), moneda_destino="ARS",
-                   destino="cuenta_ars"))
+    d = decidir(op(**datos), reglas=Reglas(), saldos=SALDOS_DEMO)
     assert d.decision == TipoDecision.REQUIERE_APROBACION
+
+
+# ---------------------------------------------------------------- 7 y reglas
 
 
 def test_7_congelar_tarjeta_es_auto():
@@ -137,9 +212,88 @@ def test_7_congelar_tarjeta_es_auto():
     assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "riesgo.congelar_tarjeta")
 
 
+def test_reglas_rechazan_impuestos_mas_ahorro_sobre_100():
+    with pytest.raises(ValueError):
+        Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "80", "porcentaje_ahorro": "80"}})
+
+
+def test_reglas_rechazan_gasto_fijo_de_comercio_no_permitido():
+    with pytest.raises(ValueError):
+        Reglas.model_validate({"pagos": {"gastos_fijos": [{"comercio": "casino", "monto": "10", "moneda": "USD"}]}})
+
+
+def test_reglas_rechazan_dos_gastos_fijos_del_mismo_comercio():
+    gasto = {"comercio": "internet", "monto": "10", "moneda": "USD"}
+    with pytest.raises(ValueError):
+        Reglas.model_validate({"pagos": {"gastos_fijos": [gasto, gasto]}})
+
+
 def test_reglas_por_defecto_y_guardadas():
     assert obtener_reglas() == Reglas()
     reglas = Reglas()
     reglas.ingresos.porcentaje_impuestos = Decimal(25)
     guardar_reglas(reglas)
     assert obtener_reglas().ingresos.porcentaje_impuestos == Decimal(25)
+    assert len(obtener_reglas().pagos.gastos_fijos) == 5
+
+
+# ---------------------------------------------------------------- reauditoría del motor
+
+
+def impuestos(**cambios) -> Operacion:
+    datos = {"agente": "ingresos", "tipo": "separar_impuestos", "monto": Decimal(200), "destino": "reserva_impuestos"}
+    return op(**{**datos, **cambios})
+
+
+def test_impuestos_en_otra_moneda_que_el_ingreso_se_bloquean():
+    """Hallazgo 4: 200 USD no son el 20% de un ingreso de 1.000 ARS."""
+    contexto = CONTEXTO.model_copy(update={"ingreso": Ingreso(monto=Decimal(1000), moneda="ARS", cliente="x")})
+    d = decidir(impuestos(), contexto=contexto)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "ingresos.moneda_distinta")
+
+
+def test_impuestos_de_un_ingreso_ya_repartido_se_bloquean():
+    """Hallazgo 3."""
+    contexto = CONTEXTO.model_copy(update={"ingreso_ya_repartido": {"separar_impuestos"}})
+    d = decidir(impuestos(), contexto=contexto)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "ingresos.ya_repartido")
+
+
+def test_ahorro_sigue_permitido_si_solo_se_repartieron_impuestos():
+    contexto = CONTEXTO.model_copy(update={"ingreso_ya_repartido": {"separar_impuestos"}})
+    d = decidir(impuestos(tipo="ahorro_rendimiento", monto=Decimal(100), destino="rendimiento_usdc"), contexto=contexto)
+    assert d.decision == TipoDecision.AUTO
+
+
+def test_conversiones_en_curso_bajan_el_tope():
+    """Hallazgo 5: 282,61 USD ya en curso (≈ 325.000 ARS) dejan el tope en 0."""
+    contexto = CONTEXTO.model_copy(update={"conversiones_en_curso": Decimal("325001.50")})
+    assert tope_conversion(Reglas(), SALDOS_DEMO, contexto, "USD") == 0
+    assert decidir(conversion("282.61"), contexto=contexto, reglas=Reglas(), saldos=SALDOS_DEMO).decision == (
+        TipoDecision.REQUIERE_APROBACION)
+
+
+def test_cotizacion_no_confiable_pide_aprobacion():
+    """Hallazgo 6: con 1.000.000 ARS/USD el alquiler parecería costar 0,35 USD."""
+    contexto = ContextoEvaluacion(cotizaciones={"USD-ARS": Decimal(1000000)}, cotizacion_confiable=False)
+    alquiler = op(monto=Decimal(350000), moneda="ARS", origen="cuenta_ars", destino="comercio:alquiler")
+    assert decidir(alquiler, contexto=contexto).decision == TipoDecision.REQUIERE_APROBACION
+
+
+def test_cotizacion_cero_no_rompe_el_motor():
+    contexto = ContextoEvaluacion(cotizaciones={"USD-ARS": Decimal(0)})
+    alquiler = op(monto=Decimal(350000), moneda="ARS", origen="cuenta_ars", destino="comercio:alquiler")
+    d = decidir(alquiler, contexto=contexto)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "pagos.sin_cotizacion")
+
+
+def test_congelar_algo_que_no_es_tarjeta_pregunta():
+    d = decidir(op(agente="riesgo", tipo="congelar_tarjeta", monto=Decimal(1), destino="cuenta_ars"))
+    assert d.decision == TipoDecision.REQUIERE_APROBACION
+
+
+def test_el_mes_se_cuenta_en_hora_de_argentina():
+    # 1 de diciembre 01:00 UTC = 30 de noviembre 22:00 en Argentina
+    noviembre = datetime(2026, 11, 15, tzinfo=UTC)
+    assert _mismo_mes(datetime(2026, 12, 1, 1, 0, tzinfo=UTC), noviembre)
+    assert not _mismo_mes(datetime(2026, 12, 1, 4, 0, tzinfo=UTC), noviembre)
