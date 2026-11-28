@@ -1,0 +1,191 @@
+/* =====================================================================
+   Facturas (facturas.dc.html)
+   ===================================================================== */
+
+/* ==== Subida (panel de marca) ==== */
+.subir-factura {
+  border-radius: var(--radio-panel);
+  padding: var(--pad-panel);
+  background: var(--grad-belo);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.zona-archivo {
+  position: relative;
+  border: 1.5px dashed var(--zona-borde);
+  border-radius: var(--radio-campo);
+  padding: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-16);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.zona-archivo:hover,
+.zona-archivo--activa {
+  border-color: var(--hecho);
+  background: var(--hecho-fondo);
+}
+
+.zona-archivo:has(.zona-archivo__input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.zona-archivo__input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.zona-archivo__icono {
+  color: var(--hecho);
+  display: flex;
+}
+
+.zona-archivo__texto {
+  flex: 1 1 300px;
+  font-size: var(--text-destacado);
+}
+
+.zona-archivo__enlace {
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
+.factura-a-mano {
+  color: var(--belo-texto);
+}
+
+.factura-a-mano summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: var(--weight-semibold);
+}
+
+.factura-a-mano__campos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: var(--space-12);
+}
+
+.factura-a-mano__campo {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: 13px;
+}
+
+.factura-a-mano__campo--gasto { flex-basis: 180px; }
+.factura-a-mano__campo--moneda { flex-basis: 120px; }
+
+.factura-a-mano__enviar {
+  flex: 0 0 auto;
+}
+
+.subir-factura__nota {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+/* ==== Factura analizada ==== */
+.facturas__lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.facturas__vacio {
+  padding-inline: var(--space-8);
+  color: var(--muted);
+}
+
+.factura {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-20) var(--space-40);
+}
+
+.factura__principal {
+  flex: 1 1 380px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.factura__meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.factura__comercio {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+}
+
+.factura__monto {
+  font-size: var(--text-h2-grande);
+  line-height: 1.1;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-monto);
+}
+
+.factura .estado {
+  align-self: flex-start;
+}
+
+.factura__detalle {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+
+.factura__insight {
+  font-size: var(--text-boton);
+}
+
+.factura__explicacion {
+  font-size: 17px;
+}
+
+.factura__aviso {
+  font-size: var(--text-meta);
+  color: var(--espera);
+}
+
+@media (max-width: 760px) {
+  .factura__detalle {
+    padding-left: 0;
+    padding-top: var(--space-16);
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .factura-a-mano__enviar {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .subir-factura {
+    padding: var(--pad-panel) var(--space-20);
+  }
+}

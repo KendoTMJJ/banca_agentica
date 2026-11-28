@@ -3,6 +3,7 @@ import RootLayout from "../layouts/RootLayout";
 import ActividadPage from "../pages/actividad/ActividadPage";
 import AprobacionesPage from "../pages/aprobaciones/AprobacionesPage";
 import DemoPage from "../pages/demo/DemoPage";
+import FacturasPage from "../pages/facturas/FacturasPage";
 import MandatoPage from "../pages/mandato/MandatoPage";
 import ErrorPage from "../pages/public/ErrorPage";
 import NotFoundPage from "../pages/public/NotFoundPage";
@@ -18,6 +19,7 @@ export const router = createBrowserRouter([
       { index: true, element: <ResumenPage /> },
       { path: "aprobaciones", element: <AprobacionesPage /> },
       { path: "actividad", element: <ActividadPage /> },
+      { path: "facturas", element: <FacturasPage /> },
       { path: "mandato", element: <MandatoPage /> },
       // ── Demo (disparadores de lo que haría una persona)
       { path: "demo", element: <DemoPage /> },

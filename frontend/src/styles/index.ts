@@ -10,3 +10,4 @@ import "./pages/resumen.css";
 import "./pages/aprobaciones.css";
 import "./pages/mandato.css";
 import "./pages/actividad.css";
+import "./pages/facturas.css";

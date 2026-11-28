@@ -20,6 +20,7 @@ const ENLACES = [
   { a: "/", texto: "Resumen", icono: <Icono><path d='M3 12h4l3-8 4 16 3-8h4' /></Icono> },
   { a: "/aprobaciones", texto: "Aprobaciones", icono: <Icono><path d='M4 13l3-8h10l3 8v6H4z' /><path d='M4 13h5l1 2h4l1-2h5' /></Icono> },
   { a: "/actividad", texto: "Actividad", icono: <Icono><path d='M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01' /></Icono> },
+  { a: "/facturas", texto: "Facturas", icono: <Icono><path d='M7 3h7l4 4v14H7z' /><path d='M14 3v4h4M10 12h5M10 16h5' /></Icono> },
   { a: "/mandato", texto: "Tu mandato", icono: <Icono><path d='M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z' /><path d='M9 12l2 2 4-4' /></Icono> },
 ];
 

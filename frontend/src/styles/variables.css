@@ -41,6 +41,7 @@
   --caja-ia: #1a1530;                           /* explicación y sugerencias de la IA */
   --diagnostico-fondo: #1f1416;                 /* caja "Qué pasó" de una operación fallida */
   --diagnostico-titulo: #ffb3bb;
+  --zona-borde: rgba(255, 255, 255, 0.35);      /* zona para soltar la factura */
 
   --grad-belo: linear-gradient(180deg, #0a0418 0%, #1c0a57 52%, #6a2eea 100%);
   --grad-belo-aprobacion: linear-gradient(180deg, #0a0418 0%, #1c0a57 60%, #5a24cf 100%);
@@ -72,6 +73,7 @@
   --text-boton: 15px;
   --text-etiqueta: 14px;
   --text-h2: 30px;          /* h2 de panel: 28–34px */
+  --text-h2-grande: 34px;   /* monto de una factura */
   --text-monto: 42px;       /* montos grandes: 40–44px */
   --text-h1: 52px;          /* h1 de página */
   --text-h1-resumen: 58px;  /* h1 del Resumen */
