@@ -20,6 +20,7 @@ OBTENER_FLUJO_ORIGINAL = deps.obtener_flujo
 class BeloFalso:
     def __init__(self):
         self.usd = Decimal("150.00")
+        self.movimientos = []
         self.caido = False
         self.reiniciado = 0
 
@@ -32,10 +33,15 @@ class BeloFalso:
     def obtener_cotizacion(self, de, a):
         return {"tasa": {"ARS": "1729.00", "COP": "3439.00"}[a], "fuente": "api"}
 
-    def simular_ingreso(self, cliente, monto, moneda, descripcion=""):
-        if moneda != "USD":
-            raise ValueError("Por ahora el simulador solo acredita ingresos en USD (cuenta_usd)")
+    def simular_deposito(self, monto, moneda="USD", de=""):
         self.usd += Decimal(monto)
+        self.movimientos.append({"id": f"dep-{len(self.movimientos) + 1}", "tipo": "deposito", "estado": "completada",
+                                 "moneda": moneda, "monto": str(monto), "entrante": True, "contraparte": de,
+                                 "codigo_belo": "USDT", "fecha": "2026-11-28T10:00:00+00:00"})
+        return self.movimientos[-1]["id"]
+
+    def obtener_movimientos(self, desde=None, tipo=None, limite=50):
+        return list(reversed(self.movimientos))
 
     def reiniciar_demo(self):
         self.usd, self.reiniciado = Decimal("150.00"), self.reiniciado + 1
@@ -327,14 +333,15 @@ def test_bitacora(entorno, crear_operacion):
 
 def test_llega_un_ingreso(entorno):
     cliente, belo, flujo = entorno
-    r = cliente.post("/demo/ingreso", json={"cliente": "Estudio Norte", "monto": "1000.00", "descripcion": "Factura 12"})
+    r = cliente.post("/demo/ingreso", json={"cliente": "Estudio Norte", "monto": "1000.00"})
     assert r.status_code == 200
     datos = r.json()
     assert datos["thread_id"] == "hilo-demo" and datos["flujo_provisional"] is False
     assert belo.usd == Decimal("1150.00")
     assert obtener_ingreso(datos["ingreso_id"]).monto == Decimal(1000)
     assert flujo.eventos[0] == {"tipo": "ingreso", "ingreso_id": datos["ingreso_id"], "cliente": "Estudio Norte",
-                                "monto": "1000.00", "moneda": "USD", "descripcion": "Factura 12"}
+                                "monto": "1000.00", "moneda": "USD", "descripcion": "Depósito en Belo (USDT)"}
+    assert obtener_ingreso(datos["ingreso_id"]).referencia_externa == "dep-1"   # mismo camino que Belo real
 
 
 def test_si_el_flujo_falla_el_ingreso_queda_y_se_reprocesa_sin_volver_a_acreditar(entorno):
@@ -377,7 +384,7 @@ def test_reiniciar_vacia_todo(entorno, crear_operacion):
     cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "1000"})
     crear_operacion()
     cliente.put("/reglas", json={**cliente.get("/reglas").json(), "ingresos": {"porcentaje_impuestos": "15"}})
-    assert cliente.post("/demo/reiniciar").json() == {"ok": True, "flujos_borrados": 3}
+    assert cliente.post("/demo/reiniciar").json() == {"ok": True, "flujos_borrados": 3, "saldos_reiniciados": True}
     assert listar_operaciones() == [] and belo.reiniciado == 1
     assert cliente.get("/reglas").json()["ingresos"]["porcentaje_impuestos"] == "20"
 

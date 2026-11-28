@@ -5,14 +5,14 @@ no compartan una transacción. WAL + busy_timeout permiten lecturas y escrituras
 concurrentes sin errores de "database is locked".
 """
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-RAIZ_BACKEND = Path(__file__).resolve().parents[3]  # .../backend
-RUTA_POR_DEFECTO = RAIZ_BACKEND / "datos" / "banca.sqlite"
+from backend import config
+
+RAIZ_BACKEND = config.RAIZ_BACKEND
 
 _ruta: Path | None = None
 
@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS ingresos (
     moneda      TEXT NOT NULL,
     cliente     TEXT NOT NULL,
     descripcion TEXT NOT NULL,
-    creado_en   TEXT NOT NULL
+    creado_en   TEXT NOT NULL,
+    referencia_externa TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ejecuciones_operacion (
@@ -83,7 +84,7 @@ CREATE INDEX IF NOT EXISTS idx_bitacora_operacion ON bitacora (operacion_id);
 def ruta_bd() -> Path:
     if _ruta is not None:
         return _ruta
-    return Path(os.getenv("RUTA_BD", RUTA_POR_DEFECTO))
+    return config.ruta_bd()
 
 
 def configurar_bd(ruta: str | Path) -> None:
@@ -146,3 +147,9 @@ def _migrar(con: sqlite3.Connection) -> None:
     if "ingreso_id" not in columnas:
         con.execute("ALTER TABLE operaciones ADD COLUMN ingreso_id TEXT")
     con.execute("CREATE INDEX IF NOT EXISTS idx_operaciones_ingreso ON operaciones (ingreso_id)")
+    columnas = {fila["name"] for fila in con.execute("PRAGMA table_info(ingresos)")}
+    if "referencia_externa" not in columnas:
+        con.execute("ALTER TABLE ingresos ADD COLUMN referencia_externa TEXT")
+    # Un depósito de Belo = un ingreso, aunque se detecte dos veces o desde dos hilos a la vez.
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_ingresos_referencia ON ingresos (referencia_externa) "
+                "WHERE referencia_externa IS NOT NULL")

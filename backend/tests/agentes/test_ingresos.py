@@ -50,7 +50,8 @@ CLIENTE = "Estudio Norte (EE.UU.)"
 HERRAMIENTAS_DE_ESCRITURA = {
     "mover_entre_cuentas", "convertir_moneda", "enviar_pago", "mover_a_rendimiento",
     "congelar_tarjeta", "descongelar_tarjeta", "simular_ingreso", "simular_cobro_tarjeta",
-    "configurar_fallas", "reiniciar_demo",
+    "configurar_fallas", "reiniciar_demo", "cotizar_conversion", "cotizar_transferencia",
+    "confirmar_operacion", "simular_deposito", "simular_aprobacion", "simular_deposito_en_alcancia",
 }
 
 
@@ -739,7 +740,7 @@ def test_con_el_simulador_real_de_belo(belo, monkeypatch, tmp_path):
         consultar=lambda: [{"pairCode": "USDC/ARS", "bid": "1150.00"}]
     ))
     cliente = belo(simulado.ClienteBeloSimulado())
-    cliente.simular_ingreso(CLIENTE, "1000.00", "USD")
+    cliente.simular_deposito("1000.00", "USD", CLIENTE)
 
     salida = correr(registrar())
     assert montos(salida) == [Decimal("200.00"), Decimal("100.00"), Decimal("282.61")]

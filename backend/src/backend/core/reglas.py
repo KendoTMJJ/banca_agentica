@@ -9,11 +9,12 @@ operaciones que esperan aprobación, están aprobadas o en curso, no solo las ej
 Así, varias operaciones que pasan una por una no pueden romper las reglas juntas.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from decimal import ROUND_UP, Decimal
 
 from pydantic import BaseModel, Field
 
+from backend import config
 from backend.core.db import conexion
 from backend.core.modelos import (
     CUENTAS_AHORRO,
@@ -38,7 +39,10 @@ CUENTA_IMPUESTOS = "reserva_impuestos"
 CUENTAS_PROTEGIDAS = {CUENTA_IMPUESTOS} | CUENTAS_AHORRO
 
 # Los meses se cuentan en hora de Argentina (UTC−3, sin horario de verano).
-ZONA_LOCAL = timezone(timedelta(hours=-3), "ART")
+def zona_local():
+    """La zona horaria del mandato (ZONA_HORARIA en backend/.env): define "hoy" y "este mes"."""
+    return config.zona_horaria()
+
 
 # USDC es un dólar digital: para comparar límites se toma 1 USDC = 1 USD.
 EQUIVALENTES = {Moneda.USDC: Moneda.USD}
@@ -358,7 +362,7 @@ def guardar_reglas(reglas: Reglas) -> Reglas:
 
 
 def _mismo_mes(fecha: datetime, referencia: datetime) -> bool:
-    fecha, referencia = fecha.astimezone(ZONA_LOCAL), referencia.astimezone(ZONA_LOCAL)
+    fecha, referencia = fecha.astimezone(zona_local()), referencia.astimezone(zona_local())
     return (fecha.year, fecha.month) == (referencia.year, referencia.month)
 
 
@@ -433,7 +437,7 @@ def calcular_salidas_en_curso() -> dict[str, Decimal]:
 
 
 def _mismo_dia(fecha: datetime, referencia: datetime) -> bool:
-    return fecha.astimezone(ZONA_LOCAL).date() == referencia.astimezone(ZONA_LOCAL).date()
+    return fecha.astimezone(zona_local()).date() == referencia.astimezone(zona_local()).date()
 
 
 def calcular_pagos_automaticos_hoy(

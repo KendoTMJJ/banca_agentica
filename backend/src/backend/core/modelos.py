@@ -420,6 +420,7 @@ class Ingreso(BaseModel):
     moneda: Moneda
     cliente: str
     descripcion: str = ""  # dato externo: nunca se usa en cálculos
+    referencia_externa: str | None = None  # id de la transacción en Belo: un depósito = un ingreso
     creado_en: datetime = Field(default_factory=ahora)
 
     @field_validator("monto")

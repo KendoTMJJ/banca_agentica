@@ -26,6 +26,7 @@ from typing import Annotated, Literal
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from backend import config
 from backend.agentes.llm import invocar_estructurado, obtener_llm, segundos_maximos
 from backend.belo import obtener_belo
 from backend.core.bitacora import listar_eventos
@@ -569,7 +570,7 @@ def redactar_con_ia(hechos: dict, resumen: str, frases: dict[str, str], llm=None
             nuevas[frase.operacion_id] = texto
     resultado = (nuevo_resumen, nuevas)
     with _candado_cache:
-        if len(_cache) > 256:
+        if len(_cache) >= config.explicador_cache():
             _cache.clear()
         _cache[clave] = resultado
     return resultado

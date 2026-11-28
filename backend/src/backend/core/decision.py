@@ -6,11 +6,11 @@
 - La API llama a aprobar_operacion() / rechazar_operacion() cuando decide la persona.
 """
 
-import os
 import threading
 from decimal import Decimal
 from typing import NamedTuple
 
+from backend import config
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core._llaves import LLAVE_MOTOR, LLAVE_PERSONA
 from backend.core.bitacora import registrar_evento
@@ -38,21 +38,18 @@ from backend.core.reglas import (
     tope_conversion,
 )
 
-# Valores fijos para calcular totales cuando no hay cotización utilizable. NUNCA se tratan
-# como confiables salvo que el equipo lo permita (PERMITIR_COTIZACION_RESPALDO=true).
-RESPALDO_POR_MONEDA = {
-    Moneda.ARS: Decimal("1150.00"),
-    Moneda.BRL: Decimal("5.50"),
-    Moneda.COP: Decimal("3400.00"),
-    Moneda.PEN: Decimal("3.40"),
-    Moneda.MXN: Decimal("19.00"),
-    Moneda.CLP: Decimal("1000.00"),
-    Moneda.BOB: Decimal("11.70"),
-}
+
+def _respaldo_por_moneda() -> dict[Moneda, Decimal]:
+    """Tasas de respaldo de backend/.env (COTIZACION_RESPALDO_<MONEDA>). NUNCA se tratan como
+    confiables salvo que el equipo lo permita (PERMITIR_COTIZACION_RESPALDO=true)."""
+    return {Moneda(m): tasa for m, tasa in config.cotizaciones_respaldo().items()}
+
+
+RESPALDO_POR_MONEDA = _respaldo_por_moneda()   # compatibilidad: el valor al arrancar
 
 
 def cotizaciones_respaldo(moneda_local: Moneda = Moneda.ARS) -> dict[str, Decimal]:
-    return {f"USD-{moneda_local}": RESPALDO_POR_MONEDA[Moneda(moneda_local)]}
+    return {f"USD-{moneda_local}": _respaldo_por_moneda()[Moneda(moneda_local)]}
 
 
 COTIZACIONES_RESPALDO = cotizaciones_respaldo(Moneda.ARS)  # compatibilidad
@@ -60,19 +57,15 @@ COTIZACIONES_RESPALDO = cotizaciones_respaldo(Moneda.ARS)  # compatibilidad
 
 def respaldo_todas_las_monedas() -> dict[str, Decimal]:
     """Solo para SUMAR lo ya comprometido en otras monedas (nunca para decidir)."""
-    return {f"USD-{moneda}": valor for moneda, valor in RESPALDO_POR_MONEDA.items()}
+    return {f"USD-{moneda}": valor for moneda, valor in _respaldo_por_moneda().items()}
 
-# Rango razonable por par (USD → moneda local). Fuera de él la cotización se considera
-# anómala (dato corrupto, error de la API) y el motor pide aprobación en vez de aprobar solo.
-RANGOS_RAZONABLES = {
-    "USD-ARS": (Decimal(300), Decimal(10000)),
-    "USD-BRL": (Decimal(2), Decimal(20)),
-    "USD-COP": (Decimal(1500), Decimal(10000)),
-    "USD-PEN": (Decimal("1.5"), Decimal(10)),
-    "USD-MXN": (Decimal(8), Decimal(50)),
-    "USD-CLP": (Decimal(400), Decimal(2500)),
-    "USD-BOB": (Decimal(5), Decimal(40)),
-}
+def rangos_razonables() -> dict[str, tuple[Decimal, Decimal]]:
+    """Rango razonable por par (COTIZACION_RANGO_<MONEDA> en backend/.env). Fuera de él la cotización
+    se considera anómala y el motor pide aprobación en vez de aprobar solo."""
+    return {f"USD-{m}": rango for m, rango in config.rangos_razonables().items()}
+
+
+RANGOS_RAZONABLES = rangos_razonables()   # compatibilidad: el valor al arrancar
 
 
 class Cotizacion(NamedTuple):
@@ -83,7 +76,7 @@ class Cotizacion(NamedTuple):
 
 def permitir_respaldo() -> bool:
     """Interruptor explícito (p. ej. para la demo sin internet)."""
-    return os.getenv("PERMITIR_COTIZACION_RESPALDO", "false").strip().lower() in {"1", "true", "si", "sí"}
+    return config.permitir_cotizacion_respaldo()
 
 
 def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
@@ -91,7 +84,7 @@ def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
         # NaN, sNaN e infinito no se pueden comparar (Decimal lanza InvalidOperation): se descartan antes.
         if not isinstance(valor, Decimal) or not valor.is_finite():
             return False
-        minimo, maximo = RANGOS_RAZONABLES.get(par, (Decimal(0), None))
+        minimo, maximo = rangos_razonables().get(par, (Decimal(0), None))
         if valor <= 0 or valor < minimo or (maximo is not None and valor > maximo):
             return False
     return True
