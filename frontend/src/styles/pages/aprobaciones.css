@@ -27,18 +27,18 @@
 
 .aprobar__cuerpo {
   border-radius: var(--radio-panel);
-  background: var(--grad-belo-aprobacion);
+  background: var(--surface);
   display: flex;
   flex-wrap: wrap;
-  gap: 28px var(--space-48);
-  padding: 36px var(--space-40);
+  gap: var(--space-24) var(--space-48);
+  padding: var(--pad-panel);
 }
 
 .aprobar__principal {
   flex: 1 1 380px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
   min-width: 0;
 }
 
@@ -50,15 +50,15 @@
 .aprobar__trazo-violeta { stroke: var(--belo-light); }
 
 .aprobar__titulo {
-  font-size: 34px;
-  line-height: 1.1;
+  font-size: 28px;
+  line-height: 1.15;
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-h2);
   text-wrap: balance;
 }
 
 .aprobar__monto {
-  font-size: 44px;
+  font-size: 40px;
   line-height: 1;
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-monto);
@@ -66,7 +66,7 @@
 }
 
 .aprobar__detalle {
-  color: var(--belo-texto);
+  color: var(--muted);
 }
 
 .aprobar__acciones {
@@ -78,12 +78,12 @@
 }
 
 .aprobar__razones {
-  flex: 1 1 360px;
+  flex: 1 1 320px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   padding-left: 28px;
-  border-left: 1px solid var(--linea-marca);
+  border-left: 1px solid var(--line);
   min-width: 0;
 }
 
@@ -104,7 +104,7 @@
 
 /* ==== Variantes 2 y 3: te toca a ti / confírmalo en belo (panel normal) ==== */
 .tarea {
-  gap: var(--space-16);
+  gap: 14px;
 }
 
 .tarea__titulo {
@@ -128,7 +128,7 @@
   padding-left: 22px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: 6px;
   font-size: 17px;
 }
 
@@ -257,6 +257,182 @@
   width: 44px;
 }
 
+/* ==== Propuesta de reparto del sobrante (panel de marca) ==== */
+.reparto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.reparto__panel {
+  border-radius: var(--radio-panel);
+  background: var(--grad-belo);
+  padding: var(--space-40);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px var(--space-48);
+}
+
+.reparto__principal {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.reparto__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.reparto__ronda {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.reparto__titulo {
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+  text-wrap: balance;
+}
+
+.reparto-barra {
+  display: block;
+  width: 100%;
+  height: 16px;
+  border-radius: var(--radio-pill);
+  overflow: hidden;
+}
+
+.reparto-barra__ahorro { fill: var(--hecho); }
+.reparto-barra__cuenta { fill: var(--text); }
+
+.reparto__partes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--space-12);
+}
+
+.reparto__parte {
+  border-radius: var(--radio-campo);
+  background: var(--fondo-caja-marca);
+  padding: var(--space-16) 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reparto__destino {
+  font-size: var(--text-meta);
+}
+
+.reparto__destino--ahorro {
+  color: var(--hecho);
+}
+
+.reparto__monto {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+
+.reparto__nota {
+  font-size: 13px;
+  color: var(--belo-texto);
+}
+
+.reparto__acciones {
+  margin-top: var(--space-4);
+}
+
+.reparto__razones {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-left: 28px;
+  border-left: 1px solid var(--linea-marca);
+  min-width: 0;
+}
+
+.reparto__razon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reparto__razon .aprobar__texto {
+  margin-top: 6px;
+}
+
+.reparto__contexto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reparto__lista {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reparto__ajuste {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: var(--radio-campo);
+  background: var(--franja-fondo);
+}
+
+.reparto__ajuste-titulo {
+  font-size: var(--text-boton);
+}
+
+.reparto__fila-pct {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.reparto__etiqueta-campo {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.reparto__pedir {
+  align-self: flex-start;
+}
+
+.reparto__resumen-movil {
+  justify-content: space-between;
+  font-size: var(--text-meta);
+}
+
+.reparto__porque-movil {
+  padding: 14px var(--space-16);
+  border-radius: 18px;
+  background: var(--franja-fondo);
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-boton);
+}
+
+.reparto__pct-movil {
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
 .aprobar__porque-movil {
   margin-top: var(--space-4);
   padding: 14px var(--space-16);
@@ -288,8 +464,65 @@
     gap: var(--space-16);
   }
 
+  /* El h1 oculto y la acción de escritorio no ocupan lugar: sin hueco bajo "1 de N" */
+  .aprobaciones .encabezado-fila {
+    display: contents;
+  }
+
   .aprobar__cuerpo {
     padding: var(--space-20) 22px var(--space-24);
+  }
+
+  /* Reparto en el celular (reparto-movil.dc.html) */
+  .reparto__panel {
+    padding: 22px var(--space-20);
+    gap: var(--space-12);
+  }
+
+  .reparto__principal {
+    gap: var(--space-12);
+  }
+
+  .reparto__titulo {
+    font-size: 28px;
+    line-height: 1.1;
+    letter-spacing: -0.045em;
+  }
+
+  .reparto-barra {
+    height: 14px;
+  }
+
+  .reparto__resumen-movil,
+  .reparto__porque-movil,
+  .reparto__pct-movil {
+    display: flex;
+  }
+
+  .reparto__ronda {
+    font-size: 13px;
+  }
+
+  .reparto__acciones-movil {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .reparto__acciones-movil > .boton {
+    font-size: 17px;
+    padding: 15px;
+  }
+
+  .reparto__fila-movil {
+    display: flex;
+    gap: var(--space-8);
+  }
+
+  .reparto__fila-movil .boton {
+    flex: 1;
+    font-size: var(--text-body);
+    padding: 14px;
   }
 
   .aprobar__principal {

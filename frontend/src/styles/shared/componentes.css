@@ -3,7 +3,8 @@
   width: 100%;
   max-width: var(--page-max-width);
   margin: 0 auto;
-  padding: var(--space-48) var(--space-24) var(--space-96);
+  /* Maquetas: 24px bajo la navbar y 80px al pie; gutter de 24px (16px en el celular) */
+  padding: var(--space-24) var(--page-gutter) 80px;
   display: flex;
   flex-direction: column;
   gap: var(--section-gap);

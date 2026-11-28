@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { ESPERAN_A_LA_PERSONA } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
 import { cuentaService } from "../../services/cuenta.service";
+import { flujosService } from "../../services/flujos.service";
 import { operacionesService } from "../../services/operaciones.service";
 import Marca from "./Marca";
 
@@ -27,7 +28,10 @@ const Navbar = () => {
   // Lo que necesita a la persona: aprobar, confirmar en belo o mover a la alcancía.
   const operaciones = useConsulta(() => operacionesService.listar(undefined, 200), 5000);
   const cotizacion = useConsulta(cuentaService.cotizacion, 60000);
-  const cuantas = (operaciones.datos ?? []).filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length;
+  // La propuesta de reparto del sobrante también espera a la persona.
+  const repartos = useConsulta(flujosService.repartosPendientes, 10000);
+  const cuantas = (operaciones.datos ?? []).filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length
+    + (repartos.datos?.length ?? 0);
 
   // La cotización llega de belo en vivo (fuente "api") o de un respaldo cuando belo no responde.
   const c = cotizacion.datos;

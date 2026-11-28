@@ -269,3 +269,82 @@
     padding: var(--space-16) var(--space-4) 0;
   }
 }
+
+/* ==== Encabezado con una acción a la derecha (aprobaciones, actividad) ==== */
+.encabezado-fila {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-16);
+}
+
+.encabezado-fila .encabezado {
+  padding-top: var(--space-24);
+}
+
+.encabezado-fila__accion {
+  margin-bottom: var(--space-4);
+}
+
+/* ==== Campo píldora (reparto, preguntas, facturas) ==== */
+.campo-pildora {
+  min-width: 0;
+  min-height: 44px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radio-pill);
+  padding: 11px var(--space-16);
+}
+
+.campo-pildora::placeholder {
+  color: var(--faint);
+}
+
+.campo-pildora:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+
+.campo-pildora:focus-visible {
+  border-color: var(--belo-light);
+  outline-offset: 0;
+}
+
+.campo-pildora:disabled {
+  opacity: 0.6;
+}
+
+.campo-pildora--chico {
+  width: 80px;
+  text-align: right;
+}
+
+/* ==== Chip "Lo propone la IA" ==== */
+.chip-ia {
+  align-self: flex-start;
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radio-pill);
+  padding: 6px 14px;
+  font-size: var(--text-meta);
+  color: var(--belo-soft);
+}
+
+@media (max-width: 640px) {
+  .encabezado-fila {
+    align-items: stretch;
+  }
+
+  .encabezado-fila .encabezado {
+    padding-top: 0;
+  }
+
+  /* iOS amplía la página si un campo tiene menos de 16px */
+  .campo-pildora {
+    font-size: var(--text-body);
+  }
+}

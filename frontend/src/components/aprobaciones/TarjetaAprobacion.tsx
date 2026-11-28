@@ -53,12 +53,12 @@ function pregunta(op: Operacion): string {
   return `¿${queSeHace(op)}?`;
 }
 
-/** "el alias depto.palermo", "el CVU 000…", "cobros@…" (para "hacia …"). */
+/** "al alias depto.palermo", "al CVU 000…", "a cobros@…". */
 function haciaDonde(destino: DestinoPago | null): string | null {
   if (!destino) return null;
-  if (destino.tipo === "ALIAS") return `el alias ${destino.direccion}`;
-  if (destino.tipo === "CBU" || destino.tipo === "CVU") return `el ${destino.tipo} ${destino.direccion}`;
-  return destino.direccion;
+  if (destino.tipo === "ALIAS") return `al alias ${destino.direccion}`;
+  if (destino.tipo === "CBU" || destino.tipo === "CVU") return `al ${destino.tipo} ${destino.direccion}`;
+  return `a ${destino.direccion}`;
 }
 
 // ─── Variante 1: requiere_aprobacion (panel de marca, dos columnas) ─────────────────────────
@@ -104,9 +104,10 @@ const PorAprobar = ({ op, alDecidir, destinoPago, cotizacion }: Props) => {
   const usd = cotizacion && op.moneda === cotizacion.moneda_local ? equivalenteEnUsd(op.monto, cotizacion.tasa) : null;
   const hacia = haciaDonde(destinoPago);
   // TODO: si el gasto fijo todavía no tiene destino (GastoFijo.destino = null), no hay alias que mostrar.
+  // "USD 202,47. Desde tu cuenta en ARS al alias depto.palermo." (aprobaciones.dc.html)
   const detalle = [
-    usd && `Equivale a ${usd.replace("≈ ", "unos ")}.`,
-    hacia ? `Sale de tu ${nombreDestino(op.origen)} hacia ${hacia}.` : `Sale de tu ${nombreDestino(op.origen)}.`,
+    usd && `${usd.replace("≈ ", "")}.`,
+    `Desde tu ${nombreDestino(op.origen)}${hacia ? ` ${hacia}` : ""}.`,
   ].filter(Boolean).join(" ");
 
   return (
@@ -135,7 +136,7 @@ const PorAprobar = ({ op, alDecidir, destinoPago, cotizacion }: Props) => {
           </div>
 
           {error && <p className='aviso aviso--error' role='alert'>{error}</p>}
-          <div className='acciones aprobar__acciones solo-escritorio'>{botones("boton--negro")}</div>
+          <div className='acciones aprobar__acciones solo-escritorio'>{botones("boton--contorno")}</div>
         </div>
 
         <div className='aprobar__razones solo-escritorio'>
@@ -162,14 +163,14 @@ const MoverAAlcancia = ({ op }: { op: Operacion }) => {
   const i = instruccionAlcancia(op);
   const monto = formatearMontoCorto(i?.monto ?? op.monto, i?.moneda ?? op.moneda);
   const alcancia = i?.alcanciaNombre ?? "tu alcancía";
-  const saldoAntes = i?.saldoAntes ? formatearMontoCorto(i.saldoAntes, i.moneda ?? op.moneda) : null;
+  const saldoAntes = i?.saldoAntes ? formatearMonto(i.saldoAntes, i.moneda ?? op.moneda) : null;
   const link = linkDeBelo(op);
 
   return (
     <article className='panel tarea' aria-labelledby={`tarea-${op.id}`}>
       <span className='etiqueta etiqueta--espera'>Te toca a ti</span>
       <h2 id={`tarea-${op.id}`} className='tarea__titulo'>Mueve {monto} a tu alcancía {alcancia}</h2>
-      <p className='tarea__texto'>belo todavía no deja que un agente deposite en alcancías. Son tres toques:</p>
+      <p className='tarea__texto'>belo no deja que un agente deposite en alcancías. Son tres toques:</p>
       <ol className='tarea__pasos'>
         <li>Abre belo y entra a Alcancías</li>
         <li>Elige {alcancia} y toca Depositar</li>
@@ -178,8 +179,8 @@ const MoverAAlcancia = ({ op }: { op: Operacion }) => {
       <p className='tarea__nota'>
         <IconoDeEstado icono='reloj' />
         {saldoAntes
-          ? `Cuando el saldo de tu alcancía suba ${monto} (hoy tiene ${saldoAntes}), lo marcamos como hecho.`
-          : `Cuando veamos los ${monto} en tu alcancía, lo marcamos como hecho.`}
+          ? `Hoy tiene ${saldoAntes}. Cuando suba ${monto}, lo marco como hecho.`
+          : `Cuando vea los ${monto} en tu alcancía, lo marco como hecho.`}
       </p>
       {/* TODO: la API no da un link a la app de belo para las alcancías (resultado.link solo existe al
           confirmar una transferencia). Cuando lo dé, se muestra el botón "Abrir belo". */}
@@ -206,7 +207,7 @@ const ConfirmarEnBelo = ({ op }: { op: Operacion }) => {
           {cotizada.precio && <> a <span className='cifra'>{formatearMontoCorto(cotizada.precio, cotizada.monedaDestino).replace(`${cotizada.monedaDestino} `, "")}</span> por dólar</>}.
         </p>
       )}
-      <p className='tarea__texto'>La aprobaste dentro de tus reglas; belo igual te pide un último toque para mover el dinero.</p>
+      <p className='tarea__texto'>Está dentro de tu mandato. belo igual te pide un último toque para mover el dinero.</p>
       {vence && (
         <div className='vence'>
           <div className='vence__fila'>

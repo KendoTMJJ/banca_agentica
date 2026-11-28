@@ -1,13 +1,19 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import PanelReparto from "../../components/aprobaciones/PanelReparto";
 import TarjetaAprobacion from "../../components/aprobaciones/TarjetaAprobacion";
 import { ESPERAN_A_LA_PERSONA, TIPOS } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
 import type { Operacion } from "../../interfaces/operacion/operacion.interface";
 import type { DestinoPago, Reglas } from "../../interfaces/reglas/reglas.interface";
+import type { FlujoVista, PropuestaReparto } from "../../interfaces/flujo/flujo.interface";
 import { cuentaService } from "../../services/cuenta.service";
+import { demoService } from "../../services/demo.service";
+import { flujosService } from "../../services/flujos.service";
 import { operacionesService } from "../../services/operaciones.service";
 import { reglasService } from "../../services/reglas.service";
 import { formatearMonto, nombreDestino } from "../../utils/formato";
+import { getErrorMessage } from "../../utils/getErrorMessage";
 
 const CANTIDAD = ["Nada", "Una cosa", "Dos cosas", "Tres cosas", "Cuatro cosas", "Cinco cosas",
   "Seis cosas", "Siete cosas", "Ocho cosas", "Nueve cosas", "Diez cosas"];
@@ -42,13 +48,42 @@ const AprobacionesPage = () => {
     "No se pudieron cargar tus pendientes.");
   const reglas = useConsulta(reglasService.obtener);
   const cotizacion = useConsulta(cuentaService.cotizacion, 60000);
+  const repartos = useConsulta(flujosService.repartosPendientes, 5000);
+  const alcancias = useConsulta(cuentaService.alcancias, 60000);
+  const [revisando, setRevisando] = useState(false);
+  const [revision, setRevision] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+
+  const conPropuesta = (repartos.datos ?? []).filter((f): f is FlujoVista & { reparto: PropuestaReparto } => Boolean(f.reparto));
+  const recargarTodo = () => {
+    void operaciones.recargar();
+    void repartos.recargar();
+  };
+
+  /** "Ya lo hice en belo": revisa en belo lo que espera a la persona y sigue los flujos. */
+  const revisarEnBelo = async () => {
+    setRevisando(true);
+    setRevision(null);
+    try {
+      const r = await demoService.verificar();
+      setRevision(!r.belo_respondio
+        ? { tipo: "error", texto: "belo no respondió. Lo vuelvo a revisar solo en unos segundos." }
+        : r.cerradas.length
+          ? { tipo: "ok", texto: `Listo: ${r.cerradas.length === 1 ? "1 cosa quedó confirmada" : `${r.cerradas.length} cosas quedaron confirmadas`} en belo.` }
+          : { tipo: "ok", texto: `Todavía no veo cambios en belo. ${r.pendientes === 1 ? "Sigue 1 esperando" : `Siguen ${r.pendientes} esperando`}.` });
+      recargarTodo();
+    } catch (err) {
+      setRevision({ tipo: "error", texto: getErrorMessage(err, "No se pudo revisar en belo.") });
+    } finally {
+      setRevisando(false);
+    }
+  };
 
   const todas = operaciones.datos ?? [];
   const porAprobar = todas.filter((o) => o.estado === "requiere_aprobacion");
   const enBelo = todas
     .filter((o) => o.estado === "esperando_persona" || o.estado === "esperando_confirmacion")
     .sort((a, b) => (a.estado === b.estado ? 0 : a.estado === "esperando_persona" ? -1 : 1));
-  const total = todas.filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length;
+  const total = todas.filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length + conPropuesta.length;
   // Lo que la persona ya decidió: el motor lo retuvo y ella aprobó o rechazó.
   const decididas = todas
     .filter((o) => o.decision === "requiere_aprobacion" && o.estado !== "requiere_aprobacion" && o.decidido_en)
@@ -57,7 +92,7 @@ const AprobacionesPage = () => {
 
   const props = (op: Operacion) => ({
     op,
-    alDecidir: () => void operaciones.recargar(),
+    alDecidir: recargarTodo,
     destinoPago: destinoDelPago(op, reglas.datos),
     cotizacion: cotizacion.datos,
   });
@@ -75,12 +110,18 @@ const AprobacionesPage = () => {
         <span className='aprobaciones__hueco' aria-hidden='true' />
       </div>
 
-      <header className='encabezado'>
-        <h1 className='encabezado__titulo'>{operaciones.datos ? tituloPendientes(total) : "Lo que espera por ti"}</h1>
-        <p className='encabezado__bajada'>
-          El agente no mueve tu plata sin permiso cuando algo se sale de tus reglas. Y lo que belo no le deja hacer, te lo deja listo para que lo hagas tú.
-        </p>
-      </header>
+      <div className='encabezado-fila'>
+        <header className='encabezado'>
+          <h1 className='encabezado__titulo'>{operaciones.datos ? tituloPendientes(total) : "Lo que espera por ti"}</h1>
+          <p className='encabezado__bajada'>
+            Lo que se sale de tu mandato no se mueve sin tu OK. Y lo que belo no le deja hacer al agente, te lo deja listo.
+          </p>
+        </header>
+        <button type='button' className='boton boton--contorno encabezado-fila__accion solo-escritorio' disabled={revisando} onClick={() => void revisarEnBelo()}>
+          {revisando ? "Revisando en belo…" : "Ya lo hice en belo: revisar"}
+        </button>
+      </div>
+      {revision && <p className={`aviso ${revision.tipo === "ok" ? "aviso--exito" : "aviso--error"}`} role='status'>{revision.texto}</p>}
 
       {operaciones.error && <p className='aviso aviso--error'>{operaciones.error}</p>}
       {operaciones.cargando && !operaciones.datos && <div className='panel-marca esqueleto esqueleto--alto' aria-label='Buscando pendientes…' />}
@@ -94,6 +135,10 @@ const AprobacionesPage = () => {
           </div>
         )}
 
+        {conPropuesta.map((f) => (
+          <PanelReparto key={`${f.thread_id}-${f.reparto.ronda}`} flujo={f} alcancias={alcancias.datos ?? []} alResponder={recargarTodo} />
+        ))}
+
         {porAprobar.map((op) => <TarjetaAprobacion key={op.id} {...props(op)} />)}
 
         {enBelo.length > 0 && (
@@ -101,8 +146,15 @@ const AprobacionesPage = () => {
             {enBelo.map((op) => <TarjetaAprobacion key={op.id} {...props(op)} />)}
           </div>
         )}
+
+        <button type='button' className='boton boton--contorno aprobaciones__revisar-movil solo-movil' disabled={revisando}
+                onClick={() => void revisarEnBelo()}>
+          {revisando ? "Revisando en belo…" : "Ya lo hice en belo: revisar"}
+        </button>
       </div>
 
+      {/* TODO: no hay historial de propuestas de reparto ya respondidas ("Ajustaste el 3 de nov"):
+          GET /flujos/{id} solo trae la vigente. Cuando la API lo exponga, sumarlas a "Ya decidiste". */}
       {decididas.length > 0 && (
         <section className='decididas' aria-labelledby='titulo-decididas'>
           <h2 id='titulo-decididas' className='decididas__titulo'>Ya decidiste</h2>

@@ -33,6 +33,7 @@
   --linea-marca: rgba(255, 255, 255, 0.15);   /* borde izquierdo de la columna en el panel de marca */
   --campo-marca-fondo: rgba(10, 4, 24, 0.6);   /* textarea sobre el degradado */
   --campo-marca-borde: rgba(255, 255, 255, 0.2);
+  --fondo-caja-marca: rgba(0, 0, 0, 0.35);      /* cajas de monto sobre el degradado (reparto) */
 
   --grad-belo: linear-gradient(180deg, #0a0418 0%, #1c0a57 52%, #6a2eea 100%);
   --grad-belo-aprobacion: linear-gradient(180deg, #0a0418 0%, #1c0a57 60%, #5a24cf 100%);
