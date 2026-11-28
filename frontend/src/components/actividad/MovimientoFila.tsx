@@ -37,7 +37,6 @@ function metadatos(op: Operacion, decision?: VisualDecision, destinoPago?: Desti
     partes[0] = `${partes[0]}.`;
   }
   if (decision?.por_que && decision.regla !== YA_PAGADO && op.estado !== "ejecutada") partes.push(`Regla: ${decision.por_que}`);
-  if (op.estado === "fallida") partes.push("No se movió dinero.");
   return `${partes.join(" ")} ${formatearHora(op.creado_en)}`.trim();
 }
 
