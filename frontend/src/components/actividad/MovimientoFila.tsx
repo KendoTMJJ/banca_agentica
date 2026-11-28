@@ -44,7 +44,7 @@ function metadatos(op: Operacion, decision?: VisualDecision, destinoPago?: Desti
 const SE_MOVIO = { no: "No se movió dinero.", si: "Sí se movió dinero.", verificando: "Estoy verificando si se movió dinero." } as const;
 
 /** GET /diagnostico/{op_id}: qué pasó con una operación que no se completó y qué sigue. */
-const DiagnosticoOperacion = ({ opId }: { opId: string }) => {
+export const DiagnosticoOperacion = ({ opId }: { opId: string }) => {
   const pedir = useCallback(() => inteligenciaService.diagnostico(opId), [opId]);
   const { datos } = useConsulta(pedir, 30000);
   if (!datos) return null;

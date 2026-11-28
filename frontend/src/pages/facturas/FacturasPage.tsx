@@ -1,9 +1,12 @@
-import { useState, type DragEvent } from "react";
+import { useCallback, useState, type DragEvent } from "react";
 import { isAxiosError } from "axios";
+import { DiagnosticoOperacion } from "../../components/actividad/MovimientoFila";
 import EstadoBadge, { IconoDeEstado } from "../../components/shared/EstadoBadge";
 import { useConsulta } from "../../hooks/useConsulta";
+import type { VisualDecision } from "../../interfaces/explicacion/explicacion.interface";
 import type { AnalisisFactura, FacturaEntrada, TipoImagen } from "../../interfaces/factura/factura.interface";
 import type { Reglas } from "../../interfaces/reglas/reglas.interface";
+import { explicacionesService } from "../../services/explicaciones.service";
 import { facturasService } from "../../services/facturas.service";
 import { operacionesService } from "../../services/operaciones.service";
 import { reglasService } from "../../services/reglas.service";
@@ -41,6 +44,14 @@ const TarjetaFactura = ({ f, reglas, alDecidir }: { f: AnalisisFactura; reglas: 
   const destinoMandato = reglas?.pagos.gastos_fijos.find((g) => g.comercio === f.comercio)?.destino;
   const variacion = f.variacion_pct != null ? Number(f.variacion_pct) : null;
   const pideOk = f.estado_operacion === "requiere_aprobacion" && f.operacion_id;
+  // Frenada por el mandato: la regla en palabras sale de la explicación de la operación.
+  const frenada = f.estado_operacion === "bloqueada" && f.operacion_id ? f.operacion_id : null;
+  const pedirPorQue = useCallback(
+    () => (frenada ? explicacionesService.deOperacion(frenada) : Promise.resolve(null)),
+    [frenada],
+  );
+  const explicacionPago = useConsulta(pedirPorQue);
+  const porQueFrenada = explicacionPago.datos?.visuales.find((v): v is VisualDecision => v.tipo === "decision")?.por_que;
 
   const decidir = async (accion: "aprobar" | "rechazar") => {
     if (!f.operacion_id) return;
@@ -91,6 +102,14 @@ const TarjetaFactura = ({ f, reglas, alDecidir }: { f: AnalisisFactura; reglas: 
       <div className='factura__detalle'>
         {insight && <strong className={`factura__insight ${insight.clase}`}>{insight.texto}</strong>}
         <p className='factura__explicacion'>{f.explicacion}</p>
+        {frenada && (
+          <p className='factura__aviso factura__aviso--alerta'>
+            No la pago: {porQueFrenada ? porQueFrenada.charAt(0).toLocaleLowerCase("es") + porQueFrenada.slice(1) : "se sale de tu mandato."}
+          </p>
+        )}
+        {f.operacion_id && (f.estado_operacion === "fallida" || f.estado_operacion === "desconocida") && (
+          <DiagnosticoOperacion opId={f.operacion_id} />
+        )}
         {f.destino_distinto && (
           <p className='factura__aviso'>
             La factura trae otra dirección para pagar. Uso la de tu mandato{destinoMandato?.direccion ? `: ${destinoMandato.direccion}` : ""}.

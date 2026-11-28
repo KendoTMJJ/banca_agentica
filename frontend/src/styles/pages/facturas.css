@@ -171,6 +171,10 @@
   color: var(--espera);
 }
 
+.factura__aviso--alerta {
+  color: var(--alerta-texto);
+}
+
 @media (max-width: 760px) {
   .factura__detalle {
     padding-left: 0;
