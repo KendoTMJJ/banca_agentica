@@ -99,3 +99,54 @@ def invocar_estructurado[Esquema: BaseModel](llm, esquema: type[Esquema], mensaj
     if not isinstance(respuesta, esquema):
         raise TypeError(f"el LLM no devolvió un {esquema.__name__}")
     return respuesta
+
+
+# ---------------------------------------------------------------- prueba rápida del modelo configurado
+
+
+class _Eco(BaseModel):
+    respuesta: str
+
+
+def probar(agente: str = "planificador") -> int:
+    """Comprueba que el modelo de backend/.env responde con salida estructurada. Nunca imprime la clave.
+
+        uv run python -m backend.agentes.llm            (o: ... llm explicador)
+    """
+    import time
+
+    modelo = modelo_configurado(agente)
+    if not modelo:
+        print("No hay modelo configurado: completa MODELO_LLM (y la clave del proveedor) en backend/.env.")
+        return 1
+    print(f"Modelo para '{agente}': {modelo} · tiempo máximo: {segundos_maximos(agente)} s")
+    llm = obtener_llm(agente)
+    if llm is None:
+        print("No se pudo crear el modelo: revisa el nombre, la clave (p. ej. GOOGLE_API_KEY) y que el paquete "
+              "del proveedor esté instalado. Mientras tanto, los agentes usan su respaldo.")
+        return 1
+    from langchain_core.messages import HumanMessage
+
+    inicio = time.monotonic()
+    try:
+        eco = invocar_estructurado(llm, _Eco, [HumanMessage('Responde solo con la palabra "listo" en el campo respuesta.')],
+                                   segundos_maximos(agente))
+    except Exception as error:  # noqa: BLE001 - es una prueba: se informa el tipo de error, nunca su texto
+        codigo = getattr(error, "code", None) or getattr(getattr(error, "__cause__", None), "code", None)
+        pistas = {429: "superaste el límite gratuito: espera o usa otra clave",
+                  401: "la clave no es válida", 403: "la clave no tiene permiso para este modelo",
+                  404: "ese modelo no existe con ese nombre: revisa el id en AI Studio",
+                  503: "el modelo está saturado del lado del proveedor: reintenta más tarde o elige otro",
+                  504: "el proveedor no alcanzó a responder (saturado): reintenta más tarde o elige otro"}
+        pista = pistas.get(codigo, "si fue por tiempo, sube LLM_TIMEOUT o elige un modelo más liviano")
+        print(f"El modelo no respondió ({type(error).__name__}{f' {codigo}' if codigo else ''}) en "
+              f"{time.monotonic() - inicio:.1f} s: {pista}. Mientras tanto, los agentes usan su respaldo.")
+        return 1
+    print(f"OK: respondió {eco.respuesta!r} en {time.monotonic() - inicio:.1f} s. Los agentes ya usan este modelo.")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(probar(sys.argv[1] if len(sys.argv) > 1 else "planificador"))

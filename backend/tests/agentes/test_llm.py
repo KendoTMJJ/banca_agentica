@@ -117,3 +117,21 @@ def test_nombre_de_agente_con_espacios_o_guiones(monkeypatch):
     monkeypatch.setenv("MODELO_LLM", "general")
     monkeypatch.setenv("MODELO_LLM_MI_AGENTE", "propio")
     assert modulo.modelo_configurado("mi agente") == modulo.modelo_configurado("mi-agente") == "propio"
+
+
+def test_prueba_rapida_sin_modelo_avisa(capsys):
+    assert modulo.probar() == 1 and "MODELO_LLM" in capsys.readouterr().out
+
+
+def test_prueba_rapida_con_modelo_que_responde(monkeypatch, capsys):
+    monkeypatch.setenv("MODELO_LLM", "google_genai:prueba")
+    monkeypatch.setattr(modulo, "obtener_llm", lambda agente=None: LLMFalso(modulo._Eco(respuesta="listo")))
+    assert modulo.probar() == 0
+    salida = capsys.readouterr().out
+    assert "OK: respondió 'listo'" in salida and "google_genai:prueba" in salida
+
+
+def test_prueba_rapida_si_no_se_puede_crear(monkeypatch, capsys):
+    monkeypatch.setenv("MODELO_LLM", "proveedor_inexistente:x")
+    modulo._crear_modelo.cache_clear()
+    assert modulo.probar() == 1 and "No se pudo crear" in capsys.readouterr().out
