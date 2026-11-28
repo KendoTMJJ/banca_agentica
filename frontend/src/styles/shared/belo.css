@@ -227,3 +227,45 @@
 .enlace:hover {
   color: var(--belo-soft);
 }
+
+/* ==== Encabezado de página (aprobaciones, actividad y mandato): alineado a la izquierda ==== */
+.encabezado {
+  padding: 28px var(--space-8) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.encabezado__titulo {
+  font-size: var(--text-h1);
+  line-height: var(--leading-titulo);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-titulo);
+  text-wrap: balance;
+}
+
+.encabezado__bajada {
+  max-width: 640px;
+  font-size: var(--text-destacado);
+  color: var(--muted);
+}
+
+/* ==== Mostrar u ocultar según el ancho (variantes de escritorio y celular de una misma pieza) ==== */
+.solo-movil {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .solo-movil {
+    display: revert;
+  }
+
+  /* !important: la utilidad tiene que ganarle al display propio de cada componente */
+  .solo-escritorio {
+    display: none !important;
+  }
+
+  .encabezado {
+    padding: var(--space-16) var(--space-4) 0;
+  }
+}

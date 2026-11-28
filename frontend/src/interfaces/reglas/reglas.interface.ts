@@ -5,11 +5,21 @@ export interface MontoConMoneda {
   moneda: string;
 }
 
+/** A dónde se transfiere un gasto fijo en belo (espejo de DestinoPago en core/modelos.py). */
+export type TipoDestino = "ALIAS" | "CBU" | "CVU" | "BELOTAG" | "EMAIL";
+
+export interface DestinoPago {
+  direccion: string;
+  tipo: TipoDestino;
+}
+
 export interface GastoFijo {
   comercio: string;
   monto: string;
   moneda: string;
   prioridad: number;
+  /** null mientras la persona no eligió a dónde pagarlo. */
+  destino?: DestinoPago | null;
   [extra: string]: unknown;
 }
 

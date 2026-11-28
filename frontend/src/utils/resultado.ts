@@ -42,6 +42,23 @@ export function venceEn(op: Operacion, ahora = Date.now()): string | null {
   return minutos < 60 ? `vence en ${minutos} min` : `vence en ${Math.floor(minutos / 60)} h`;
 }
 
+/**
+ * Cuánto falta para que venza la aprobación en belo, como fracción del tiempo total.
+ * El total se mide desde que el agente la mandó a belo (ejecutado_en, si no decidido_en o creado_en).
+ */
+export function progresoVencimiento(op: Operacion, ahora = Date.now()): { restante: number; total: number } | null {
+  const vence = new Date(texto(op.resultado?.vence_aprobacion) ?? "").getTime();
+  const inicio = new Date(op.ejecutado_en ?? op.decidido_en ?? op.creado_en).getTime();
+  if (Number.isNaN(vence) || Number.isNaN(inicio) || vence <= inicio) return null;
+  return { restante: Math.max(vence - ahora, 0), total: vence - inicio };
+}
+
+/** Link para confirmar en belo: solo https (viene de la API, pero se valida igual). */
+export function linkDeBelo(op: Operacion): string | null {
+  const link = texto(op.resultado?.link);
+  return link && link.startsWith("https://") ? link : null;
+}
+
 export interface InstruccionAlcancia {
   alcanciaNombre: string | null;
   monto: string | null;
