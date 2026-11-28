@@ -17,7 +17,7 @@ import { agruparPorIngreso, type GrupoIngreso } from "../../utils/agrupar";
 import { equivalenteEnUsd, formatearHora, formatearMonto, formatearMontoCorto, formatearPorcentaje, nombreDestino } from "../../utils/formato";
 import { getErrorMessage } from "../../utils/getErrorMessage";
 import { onboardingCompleto } from "../../utils/onboarding";
-import { cotizacionDeBelo, venceEn } from "../../utils/resultado";
+import { cotizacionDeBelo, instruccionAlcancia, venceEn } from "../../utils/resultado";
 
 const Sonrisa = () => (
   <svg className='sonrisa' width='34' height='14' viewBox='0 0 34 14' fill='none' aria-hidden='true'>
@@ -218,6 +218,21 @@ const PanelPropuesta = ({ propuesta, cuantas, alcancias }: { propuesta: Propuest
   );
 };
 
+/**
+ * Lo que la persona tiene que hacer, según lo que espera la operación: su OK, un último toque en
+ * belo o mover la plata a la alcancía (no todo lo pendiente es "necesita tu OK").
+ */
+function tituloPendiente(op: Operacion): string {
+  if (op.estado === "esperando_persona") {
+    const i = instruccionAlcancia(op);
+    return `Mueve ${formatearMontoCorto(i?.monto ?? op.monto, i?.moneda ?? op.moneda)} a tu alcancía ${i?.alcanciaNombre ?? ""}`.trim();
+  }
+  if (op.estado === "esperando_confirmacion") {
+    return `Confirma en belo: ${(TIPOS[op.tipo] ?? op.tipo).toLocaleLowerCase("es")} de ${formatearMontoCorto(op.monto, op.moneda)}`;
+  }
+  return `${quienNecesitaTuOk(op)} necesita tu OK`;
+}
+
 const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: number; cotizacion: Cotizacion | null }) => {
   const etiqueta = ETIQUETA_ESPERA[op.estado] ?? { texto: "Espera tu OK", clase: "etiqueta--espera" };
   const usd = cotizacion && op.moneda === cotizacion.moneda_local ? equivalenteEnUsd(op.monto, cotizacion.tasa) : null;
@@ -225,7 +240,7 @@ const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: n
     <section className='panel pendiente-resumen' aria-live='polite' aria-labelledby='titulo-pendiente'>
       <div className='pendiente-resumen__texto'>
         <span className={`etiqueta ${etiqueta.clase}`}>{etiqueta.texto}</span>
-        <h2 id='titulo-pendiente' className='titulo-panel'>{quienNecesitaTuOk(op)} necesita tu OK</h2>
+        <h2 id='titulo-pendiente' className='titulo-panel'>{tituloPendiente(op)}</h2>
         <p className='pendiente-resumen__monto cifra'>
           {formatearMonto(op.monto, op.moneda)}{usd && ` (${usd})`}
         </p>
