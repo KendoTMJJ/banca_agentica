@@ -36,10 +36,20 @@ CREATE TABLE IF NOT EXISTS operaciones (
     resultado_json     TEXT,
     creado_en          TEXT NOT NULL,
     decidido_en        TEXT,
-    ejecutado_en       TEXT
+    ejecutado_en       TEXT,
+    ingreso_id         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_operaciones_estado ON operaciones (estado);
 CREATE INDEX IF NOT EXISTS idx_operaciones_thread ON operaciones (thread_id);
+
+CREATE TABLE IF NOT EXISTS ingresos (
+    id          TEXT PRIMARY KEY,
+    monto       TEXT NOT NULL,
+    moneda      TEXT NOT NULL,
+    cliente     TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    creado_en   TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS ejecuciones_operacion (
     id                 TEXT PRIMARY KEY,
@@ -114,3 +124,12 @@ def inicializar_bd() -> None:
     """Crea las tablas si no existen. Se llama al arrancar la API y en las pruebas."""
     with conexion() as con:
         con.executescript(ESQUEMA)
+        _migrar(con)
+
+
+def _migrar(con: sqlite3.Connection) -> None:
+    """Agrega columnas nuevas a bases creadas con una versión anterior del esquema."""
+    columnas = {fila["name"] for fila in con.execute("PRAGMA table_info(operaciones)")}
+    if "ingreso_id" not in columnas:
+        con.execute("ALTER TABLE operaciones ADD COLUMN ingreso_id TEXT")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_operaciones_ingreso ON operaciones (ingreso_id)")

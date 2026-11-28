@@ -2,6 +2,7 @@ import threading
 
 import pytest
 
+from backend.core._llaves import LLAVE_MOTOR, LLAVE_PERSONA
 from backend.core.bitacora import listar_eventos
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
@@ -44,7 +45,7 @@ def test_listar_filtra_por_estado(crear_operacion, decidir):
 def test_aplicar_decision_guarda_regla_y_fecha(crear_operacion):
     op = crear_operacion()
     decision = Decision(decision=TipoDecision.REQUIERE_APROBACION, regla_aplicada="pagos.limite", detalle="x")
-    actualizada = aplicar_decision(op.id, decision)
+    actualizada = aplicar_decision(op.id, decision, llave=LLAVE_MOTOR)
     assert actualizada.estado == EstadoOperacion.REQUIERE_APROBACION
     assert actualizada.regla_aplicada == "pagos.limite"
     assert actualizada.decidido_en is not None
@@ -86,7 +87,7 @@ def test_transicion_fallida_no_deja_rastro_en_bitacora(crear_operacion, decidir)
     decidir(op.id, "bloqueada")
     antes = len(listar_eventos(operacion_id=op.id))
     with pytest.raises(TransicionInvalida):
-        transicionar(op.id, "requiere_aprobacion", "aprobada")
+        transicionar(op.id, "requiere_aprobacion", "aprobada", llave=LLAVE_PERSONA)
     assert len(listar_eventos(operacion_id=op.id)) == antes
 
 
@@ -113,9 +114,9 @@ def test_aprobar_dos_veces_la_segunda_falla(crear_operacion, decidir):
     """Prueba 7: la segunda aprobación recibe TransicionInvalida (HTTP 409)."""
     op = crear_operacion()
     decidir(op.id, "requiere_aprobacion")
-    transicionar(op.id, "requiere_aprobacion", "aprobada")
+    transicionar(op.id, "requiere_aprobacion", "aprobada", llave=LLAVE_PERSONA)
     with pytest.raises(TransicionInvalida):
-        transicionar(op.id, "requiere_aprobacion", "aprobada")
+        transicionar(op.id, "requiere_aprobacion", "aprobada", llave=LLAVE_PERSONA)
 
 
 def test_aprobaciones_simultaneas_solo_una_gana(crear_operacion, decidir):
@@ -126,7 +127,7 @@ def test_aprobaciones_simultaneas_solo_una_gana(crear_operacion, decidir):
     def aprobar():
         barrera.wait()
         try:
-            transicionar(op.id, "requiere_aprobacion", "aprobada")
+            transicionar(op.id, "requiere_aprobacion", "aprobada", llave=LLAVE_PERSONA)
             exitos.append(1)
         except TransicionInvalida:
             errores.append(1)
