@@ -215,9 +215,24 @@ class MontoConMoneda(BaseModel):
 
 
 class ReglasIngresos(BaseModel):
+    """Impuestos: obligación, valor exacto. Ahorro: RANGO donde elige el planificador;
+    `porcentaje_ahorro` es el valor del plan de respaldo (sin LLM)."""
+
     porcentaje_impuestos: Decimal = Field(default=Decimal(20), ge=0, le=100)
+    ahorro_minimo: Decimal = Field(default=Decimal(10), ge=0, le=100)
+    ahorro_maximo: Decimal = Field(default=Decimal(25), ge=0, le=100)
     porcentaje_ahorro: Decimal = Field(default=Decimal(10), ge=0, le=100)
     destino_ahorro: str = "rendimiento_usdc"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _formato_anterior(cls, datos):
+        """Reglas guardadas antes de los rangos: el rango queda fijo en su porcentaje
+        (se conserva exactamente el comportamiento que la persona había aprobado)."""
+        if isinstance(datos, dict) and "porcentaje_ahorro" in datos \
+                and "ahorro_minimo" not in datos and "ahorro_maximo" not in datos:
+            datos = {**datos, "ahorro_minimo": datos["porcentaje_ahorro"], "ahorro_maximo": datos["porcentaje_ahorro"]}
+        return datos
 
     @field_validator("destino_ahorro")
     @classmethod
@@ -227,9 +242,11 @@ class ReglasIngresos(BaseModel):
         return valor
 
     @model_validator(mode="after")
-    def _no_mas_del_100(self):
-        if self.porcentaje_impuestos + self.porcentaje_ahorro > 100:
-            raise ValueError("Impuestos + ahorro no pueden superar el 100% del ingreso")
+    def _rangos_coherentes(self):
+        if not self.ahorro_minimo <= self.porcentaje_ahorro <= self.ahorro_maximo:
+            raise ValueError("El ahorro debe cumplir: mínimo <= porcentaje de respaldo <= máximo")
+        if self.porcentaje_impuestos + self.ahorro_maximo > 100:
+            raise ValueError("Impuestos + ahorro máximo no pueden superar el 100% del ingreso")
         return self
 
 
@@ -239,6 +256,7 @@ class GastoFijo(BaseModel):
     comercio: str
     monto: Decimal = Field(gt=0)
     moneda: Moneda
+    prioridad: int = Field(default=3, ge=1, le=5)  # 1 = lo primero si no alcanza (lo usa el planificador)
 
     @field_validator("monto")
     @classmethod
@@ -248,11 +266,11 @@ class GastoFijo(BaseModel):
 
 def _gastos_fijos_demo() -> list[GastoFijo]:
     return [
-        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS),
-        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS),
-        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD),
-        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD),
-        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS),
+        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS, prioridad=1),
+        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS, prioridad=1),
+        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD, prioridad=4),
+        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD, prioridad=2),
+        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS, prioridad=5),
     ]
 
 
@@ -287,6 +305,33 @@ class ReglasRiesgo(BaseModel):
     accion: str = "congelar_y_avisar"
 
 
+class ReglasSeguridad(BaseModel):
+    """Límites que el agente no puede cruzar solo, decida lo que decida el plan.
+
+    - saldo_minimo: colchón por moneda. Nada automático deja una cuenta de esa moneda debajo.
+    - tope_diario_automatico: anti-drenaje. Suma de PAGOS a terceros aprobados
+      automáticamente en el día (hora de Argentina). Los movimientos entre cuentas propias no cuentan.
+    No aplican a congelar_tarjeta (protege, no mueve dinero).
+    """
+
+    saldo_minimo: list[MontoConMoneda] = Field(
+        default_factory=lambda: [MontoConMoneda(monto=Decimal(100), moneda=Moneda.USD)]
+    )
+    tope_diario_automatico: MontoConMoneda = Field(
+        default_factory=lambda: MontoConMoneda(monto=Decimal(300), moneda=Moneda.USD)
+    )
+
+    @model_validator(mode="after")
+    def _un_colchon_por_moneda(self):
+        monedas = [m.moneda for m in self.saldo_minimo]
+        if len(monedas) != len(set(monedas)):
+            raise ValueError("Un solo saldo mínimo por moneda")
+        return self
+
+    def colchon(self, moneda: Moneda) -> Decimal | None:
+        return next((m.monto for m in self.saldo_minimo if m.moneda == moneda), None)
+
+
 class Reglas(BaseModel):
     """Las reglas que define la persona (CONTRATOS §5). Los valores por defecto son los de la demo."""
 
@@ -294,6 +339,7 @@ class Reglas(BaseModel):
     ingresos: ReglasIngresos = Field(default_factory=ReglasIngresos)
     pagos: ReglasPagos = Field(default_factory=ReglasPagos)
     riesgo: ReglasRiesgo = Field(default_factory=ReglasRiesgo)
+    seguridad: ReglasSeguridad = Field(default_factory=ReglasSeguridad)
 
 
 # ---------------------------------------------------------------- ingresos
