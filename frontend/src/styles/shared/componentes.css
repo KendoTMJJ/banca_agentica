@@ -163,6 +163,27 @@
 .insignia--proceso { border-color: transparent; background: var(--color-violet-soft); color: var(--color-violet); }
 .insignia--alerta { border-color: transparent; background: var(--color-coral-soft); color: var(--color-coral); }
 
+/* ==== EstadoBadge: ícono de trazo + texto en el color del tono, sin fondo (DISENO.md) ==== */
+.estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.estado__icono {
+  flex: none;
+}
+
+.estado--hecho { color: var(--hecho); }
+.estado--espera { color: var(--espera); }
+.estado--proceso { color: var(--belo-soft); }
+.estado--alerta { color: var(--alerta-texto); }
+.estado--neutro { color: var(--muted); }
+
 /* Punto "en vivo" */
 .en-vivo {
   display: inline-flex;
