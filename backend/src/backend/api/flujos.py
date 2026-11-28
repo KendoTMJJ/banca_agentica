@@ -29,6 +29,8 @@ ESPERA_POR_ESTADO: dict[EstadoOperacion, Espera] = {
     EstadoOperacion.APROBADA: "belo",                     # falta ejecutarla: reanudar
     EstadoOperacion.EJECUTANDO: "belo",
     EstadoOperacion.DESCONOCIDA: "reconciliacion",        # POST /operaciones/{id}/reconciliar
+    EstadoOperacion.ESPERANDO_CONFIRMACION: "persona",    # confirmar en la app de Belo (o en el link)
+    EstadoOperacion.ESPERANDO_PERSONA: "persona",         # mover el dinero a la alcancía en la app
 }
 
 

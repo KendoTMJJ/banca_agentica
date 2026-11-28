@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from backend.agentes.facturas import PREFIJO_HILO, continuar_pago
 from backend.api.dependencias import (
     BeloDep,
     Flujo,
@@ -12,6 +13,7 @@ from backend.api.dependencias import (
     es_flujo_no_encontrado,
     log,
 )
+from backend.belo import obtener_belo
 from backend.core.bitacora import registrar_evento
 from backend.core.decision import aprobar_operacion, rechazar_operacion
 from backend.core.modelos import EstadoOperacion, Operacion, TransicionInvalida
@@ -37,10 +39,18 @@ def ver(op_id: str):
     return obtener_operacion(op_id)
 
 
+def _seguir(flujo: Flujo, operacion: Operacion) -> None:
+    """Un pago de factura no tiene grafo: se ejecuta directo si quedó aprobado. El resto, el grafo."""
+    if operacion.thread_id.startswith(PREFIJO_HILO):
+        continuar_pago(obtener_operacion(operacion.id), obtener_belo())
+    else:
+        flujo.reanudar(operacion.thread_id)
+
+
 def _reanudar(flujo: Flujo, operacion: Operacion) -> None:
     """La decisión ya quedó guardada; si el grafo falla al reanudar, se registra y no se pierde nada."""
     try:
-        flujo.reanudar(operacion.thread_id)
+        _seguir(flujo, operacion)
     except Exception as error:  # noqa: BLE001 - la decisión de la persona ya está guardada
         log.exception("No se pudo reanudar el flujo %s", operacion.thread_id)
         registrar_evento(operacion.id, "error", f"No se pudo reanudar el flujo tras la decisión: {type(error).__name__}")
@@ -77,7 +87,7 @@ def reanudar(op_id: str, flujo: FlujoDep):
     if operacion.estado not in reanudables:
         raise TransicionInvalida(f"La operación {op_id} está en '{operacion.estado.value}': no hay nada que reanudar")
     try:
-        flujo.reanudar(operacion.thread_id)
+        _seguir(flujo, operacion)
     except Exception as error:
         if es_flujo_no_encontrado(error):
             raise HTTPException(status_code=404, detail=f"No existe el flujo {operacion.thread_id}") from error

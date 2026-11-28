@@ -80,7 +80,7 @@
 
 .gastos__fila {
   display: grid;
-  grid-template-columns: 2fr 1.4fr 96px 96px auto;
+  grid-template-columns: 1.3fr 1fr 88px 76px 2.4fr auto;
   gap: var(--space-8);
   align-items: center;
 }
@@ -100,9 +100,20 @@
   min-width: 0;
 }
 
+.gastos__destino {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
 @media (max-width: 640px) {
   .gastos__fila {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .gastos__destino {
+    grid-column: 1 / -1;
   }
 
   .gastos__fila--cabecera {

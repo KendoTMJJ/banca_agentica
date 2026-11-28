@@ -24,7 +24,6 @@ from backend.belo import simulado
 from backend.belo.cotizaciones import fuente_cotizaciones
 from backend.belo.simulado import ClienteBeloSimulado
 from backend.core.ingresos import registrar_ingreso
-from backend.core.maquina_estados import transicionar
 from backend.core.modelos import (
     Agente,
     EstadoOperacion,
@@ -34,6 +33,7 @@ from backend.core.modelos import (
 )
 from backend.core.operaciones import listar_operaciones
 from backend.core.reglas import guardar_reglas
+from backend.core.verificacion import verificar_una
 
 E = EstadoOperacion
 
@@ -79,9 +79,9 @@ def test_los_pagos_esperan_la_conversion_pero_no_las_alcancias(belo, grafo):
     assert pausa["fase"] == "ingresos"
     assert [p["op_id"] for p in pausa["pendientes"]] == [conversion.id]   # las alcancías no frenan
 
-    # La persona aprueba en Belo y el verificador (todavía no existe) lo confirma.
+    # La persona aprueba en Belo y el verificador lo ve.
     belo.simular_aprobacion(conversion.resultado["id_belo"])
-    transicionar(conversion.id, E.ESPERANDO_CONFIRMACION, E.EJECUTADA, mensaje="verificador (prueba)")
+    assert verificar_una(conversion.id, belo).estado == E.EJECUTADA
     reanudar_flujo(hilo, grafo)
 
     pagos = por_tipo(Agente.PAGOS)

@@ -387,17 +387,39 @@ def frase_plantilla(op: Operacion, ingreso: Ingreso | None, decision: VisualDeci
         EstadoOperacion.APROBADA: f"Voy a {accion}; está aprobado y en camino.",
         EstadoOperacion.PROPUESTA: f"Propuse {accion}; falta que lo revise el motor.",
         EstadoOperacion.EJECUTANDO: f"Estoy enviando a Belo la orden de {accion}.",
-        EstadoOperacion.FALLIDA: f"No se pudo {accion}: Belo lo rechazó y no se movió dinero.",
+        EstadoOperacion.ESPERANDO_CONFIRMACION: (
+            f"Para {accion}, Belo te pidió que lo confirmes en su app; en cuanto lo hagas, sigo solo."),
+        EstadoOperacion.ESPERANDO_PERSONA: (
+            f"Para {accion}, mueve el dinero a tu alcancía desde la app de Belo; lo verifico solo."),
+        EstadoOperacion.FALLIDA: _frase_fallida(op, accion),
         EstadoOperacion.DESCONOCIDA: f"Estoy verificando con Belo si se llegó a {accion}.",
     }
     return textos.get(estado, f"{accion[0].upper()}{accion[1:]}.")
 
 
+MOTIVOS_FALLA = {
+    "rechazada": "lo rechazaste en Belo",
+    "vencida": "venció sin que lo confirmaras en Belo",
+    "saldo_insuficiente": "al confirmarlo no alcanzó el saldo",
+}
+
+
+def _frase_fallida(op: Operacion, accion: str) -> str:
+    """Por qué no se hizo, según lo que respondió Belo. Siempre: no se movió dinero."""
+    motivo = MOTIVOS_FALLA.get(str((op.resultado or {}).get("error") or ""), "Belo no lo completó")
+    return f"No se pudo {accion}: {motivo}, y no se movió dinero."
+
+
 def _conteo(operaciones: list[Operacion]) -> dict[str, int]:
-    conteo = {"solas": 0, "aprobaste": 0, "esperan": 0, "bloqueadas": 0, "rechazaste": 0, "en_curso": 0, "fallidas": 0}
+    conteo = {"solas": 0, "aprobaste": 0, "esperan": 0, "confirmar": 0, "alcancia": 0, "bloqueadas": 0,
+              "rechazaste": 0, "en_curso": 0, "fallidas": 0}
     for op in operaciones:
         if op.estado == EstadoOperacion.REQUIERE_APROBACION:
             conteo["esperan"] += 1
+        elif op.estado == EstadoOperacion.ESPERANDO_CONFIRMACION:
+            conteo["confirmar"] += 1
+        elif op.estado == EstadoOperacion.ESPERANDO_PERSONA:
+            conteo["alcancia"] += 1
         elif op.estado == EstadoOperacion.BLOQUEADA:
             conteo["bloqueadas"] += 1
         elif op.estado == EstadoOperacion.RECHAZADA:
@@ -415,6 +437,8 @@ def resumen_plantilla(conteo: dict[str, int]) -> str:
     textos = {   # (singular, plural)
         "solas": ("{n} salió solo", "{n} salieron solos"), "aprobaste": ("{n} lo aprobaste tú", "{n} los aprobaste tú"),
         "esperan": ("{n} espera tu aprobación", "{n} esperan tu aprobación"),
+        "confirmar": ("{n} espera que lo confirmes en Belo", "{n} esperan que los confirmes en Belo"),
+        "alcancia": ("{n} espera que lo muevas a tu alcancía", "{n} esperan que los muevas a tus alcancías"),
         "bloqueadas": ("{n} se bloqueó", "{n} se bloquearon"), "rechazaste": ("{n} lo rechazaste", "{n} los rechazaste"),
         "en_curso": ("{n} sigue en curso", "{n} siguen en curso"),
         "fallidas": ("{n} falló sin mover dinero", "{n} fallaron sin mover dinero"),

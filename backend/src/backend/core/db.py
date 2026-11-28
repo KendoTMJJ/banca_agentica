@@ -78,6 +78,15 @@ CREATE TABLE IF NOT EXISTS bitacora (
     fecha        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bitacora_operacion ON bitacora (operacion_id);
+
+-- Lo que producen los agentes para mostrar (análisis de facturas, simulaciones, respuestas).
+CREATE TABLE IF NOT EXISTS analisis (
+    id         TEXT PRIMARY KEY,
+    tipo       TEXT NOT NULL,
+    datos_json TEXT NOT NULL,
+    fecha      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analisis_tipo ON analisis (tipo, fecha);
 """
 
 
@@ -128,7 +137,7 @@ def inicializar_bd() -> None:
         _migrar(con)
 
 
-TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas")
+TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis")
 
 
 def reiniciar_bd() -> None:

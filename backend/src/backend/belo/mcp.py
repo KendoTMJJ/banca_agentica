@@ -15,7 +15,6 @@ import asyncio
 import json
 import logging
 import threading
-from contextlib import AsyncExitStack
 from decimal import Decimal, InvalidOperation
 
 from backend import config
@@ -122,7 +121,8 @@ class ClienteBeloMCP:
         self._segundos = segundos if segundos is not None else config.belo_mcp_segundos_llamada()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._sesion = None
-        self._pila: AsyncExitStack | None = None
+        self._tarea_sesion: asyncio.Task | None = None
+        self._cerrar_evento: asyncio.Event | None = None
         self._candado = threading.Lock()
 
     # ---------------------------------------------------------------- la sesión, en su propio hilo
@@ -134,20 +134,51 @@ class ClienteBeloMCP:
                 threading.Thread(target=self._loop.run_forever, name="belo-mcp", daemon=True).start()
             return self._loop
 
+    async def _mantener_sesion(self, lista: asyncio.Future, cerrar: asyncio.Event) -> None:
+        """Abre la sesión y la mantiene abierta hasta ``cerrar``. La abre y la cierra la MISMA tarea:
+        anyio (que usa el SDK de MCP) no permite salir de su contexto desde otra tarea."""
+        try:
+            async with self._abrir_sesion() as sesion:
+                if not lista.done():
+                    lista.set_result(sesion)
+                await cerrar.wait()
+        except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - quien espera la sesión recibe el error
+            if not lista.done():
+                lista.set_exception(error)
+            elif not isinstance(error, asyncio.CancelledError):
+                log.debug("La sesión con Belo no cerró limpia (%s)", type(error).__name__)
+
     async def _obtener_sesion(self):
         if self._sesion is None:
-            pila = AsyncExitStack()
-            self._sesion = await pila.enter_async_context(self._abrir_sesion())
-            self._pila = pila
+            lista = asyncio.get_running_loop().create_future()
+            self._cerrar_evento = asyncio.Event()
+            self._tarea_sesion = asyncio.create_task(self._mantener_sesion(lista, self._cerrar_evento))
+            self._sesion = await lista
         return self._sesion
 
     async def _cerrar_sesion(self) -> None:
-        pila, self._sesion, self._pila = self._pila, None, None
-        if pila is not None:
+        tarea, evento = self._tarea_sesion, self._cerrar_evento
+        self._sesion, self._tarea_sesion, self._cerrar_evento = None, None, None
+        if evento is not None:
+            evento.set()
+        if tarea is not None:
             try:
-                await pila.aclose()
+                await asyncio.wait_for(tarea, timeout=5)
             except Exception:  # noqa: BLE001 - al descartar una sesión rota no importa cómo cierra
                 log.debug("La sesión con Belo no cerró limpia")
+
+    def cerrar(self) -> None:
+        """Cierra la sesión con Belo y su hilo (al terminar un script o al apagar la API)."""
+        loop = self._loop
+        if loop is None:
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(self._cerrar_sesion(), loop).result(timeout=10)
+        except Exception:  # noqa: BLE001 - se está cerrando: no hay nada más que hacer
+            log.debug("No se pudo cerrar la sesión con Belo")
+        finally:
+            loop.call_soon_threadsafe(loop.stop)
+            self._loop = None
 
     async def _llamar_async(self, herramienta: str, argumentos: dict, escritura: bool = False):
         try:

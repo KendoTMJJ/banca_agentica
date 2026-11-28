@@ -89,7 +89,7 @@ class LectorBelo:
     las escrituras las hace únicamente el ejecutor.
     """
 
-    PERMITIDAS = frozenset({"obtener_saldos", "obtener_cotizacion"})
+    PERMITIDAS = frozenset({"obtener_saldos", "obtener_cotizacion", "obtener_movimientos"})
 
     def __init__(self, cliente) -> None:
         self._cliente = cliente

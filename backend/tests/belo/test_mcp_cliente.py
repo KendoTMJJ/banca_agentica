@@ -24,12 +24,25 @@ class SesionFalsa:
         return SimpleNamespace(isError=False, structuredContent=self.respuestas.get(nombre), content=[])
 
 
+_ABIERTOS: list[ClienteBeloMCP] = []
+
+
+@pytest.fixture(autouse=True)
+def _cerrar_clientes():
+    """Cada cliente abre su sesión en un hilo: se cierra al terminar la prueba."""
+    yield
+    while _ABIERTOS:
+        _ABIERTOS.pop().cerrar()
+
+
 def cliente(sesion, **kw):
     @asynccontextmanager
     async def abrir():
         yield sesion
 
-    return ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False, **kw)
+    nuevo = ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False, **kw)
+    _ABIERTOS.append(nuevo)
+    return nuevo
 
 
 SALDOS = {"data": [
@@ -181,6 +194,7 @@ def test_una_caida_de_la_conexion_abre_una_sesion_nueva_la_proxima_vez():
         yield SesionQueSeCae({"belo_get_balances": SALDOS})
 
     c = ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False)
+    _ABIERTOS.append(c)
     with pytest.raises(ErrorBeloNoDisponible):
         c.obtener_saldos()
     assert len(c.obtener_saldos()) == 3 and len(aperturas) == 2
@@ -215,3 +229,39 @@ def test_por_defecto_se_usa_belo_real_y_en_pruebas_el_simulador(monkeypatch):
     monkeypatch.setenv("BELO_MODO", "simulado")
     assert type(paquete.obtener_belo()).__name__ == "ClienteBeloSimulado"
     monkeypatch.setattr(paquete, "_instancia", None)
+
+
+def test_la_sesion_se_abre_y_se_cierra_en_la_misma_tarea_y_se_puede_reabrir():
+    import asyncio
+
+    tareas = {"abre": [], "cierra": []}
+
+    @asynccontextmanager
+    async def abrir():
+        tareas["abre"].append(asyncio.current_task())
+        try:
+            yield SesionFalsa({"belo_get_balances": SALDOS})
+        finally:
+            tareas["cierra"].append(asyncio.current_task())
+
+    c = ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False)
+    _ABIERTOS.append(c)
+    assert c.obtener_saldos()
+    c.cerrar()
+    assert len(tareas["cierra"]) == 1 and tareas["abre"][0] is tareas["cierra"][0]   # anyio lo exige
+
+    assert c.obtener_saldos()          # después de cerrar, la próxima llamada abre otra sesión
+    c.cerrar()
+    assert len(tareas["abre"]) == 2 and tareas["abre"][1] is tareas["cierra"][1]
+
+
+def test_si_la_sesion_no_abre_la_llamada_falla_como_no_disponible():
+    @asynccontextmanager
+    async def abrir():
+        raise OSError("sin red")
+        yield  # pragma: no cover
+
+    c = ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False)
+    with pytest.raises(ErrorBeloNoDisponible):
+        c.obtener_saldos()
+    c.cerrar()

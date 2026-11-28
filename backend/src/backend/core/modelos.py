@@ -139,7 +139,12 @@ TRANSICIONES_VALIDAS: dict[EstadoOperacion, set[EstadoOperacion]] = {
     # Las resuelve el verificador al leer Belo: completada → ejecutada; rechazada o vencida → fallida.
     EstadoOperacion.ESPERANDO_CONFIRMACION: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
     EstadoOperacion.ESPERANDO_PERSONA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
-    EstadoOperacion.DESCONOCIDA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
+    # Timeout al confirmar: si Belo dice que espera la aprobación de la persona, se vuelve a esperar.
+    EstadoOperacion.DESCONOCIDA: {
+        EstadoOperacion.ESPERANDO_CONFIRMACION,
+        EstadoOperacion.EJECUTADA,
+        EstadoOperacion.FALLIDA,
+    },
 }
 
 ESTADOS_FINALES = {

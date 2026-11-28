@@ -8,6 +8,8 @@ __pycache__/
 .claude*
 skills-lock.json
 
+graphify-out/
+
 # Secretos
 .env
 .env.*
