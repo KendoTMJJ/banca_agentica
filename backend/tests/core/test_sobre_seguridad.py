@@ -43,7 +43,7 @@ def op(**cambios) -> Operacion:
 
 
 def ahorro(monto) -> Operacion:
-    return op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(monto), destino="rendimiento_usdc")
+    return op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(monto), destino="2")
 
 
 def decidir(operacion, reglas=REGLAS_LIBRERIA, saldos=SALDOS, **contexto):
@@ -118,7 +118,7 @@ def test_ahorro_fuera_del_rango_pide_aprobacion(monto):
 
 
 def test_impuestos_siguen_siendo_exactos():
-    impuestos = op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(210), destino="reserva_impuestos")
+    impuestos = op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(210), destino="1")
     assert decidir(impuestos).decision == TipoDecision.REQUIERE_APROBACION
 
 
@@ -217,7 +217,7 @@ def test_colchon_cuenta_lo_aprobado_que_aun_no_se_ejecuto(crear_operacion):
     belo = Belo(usd="400.00")
     impuestos = crear_operacion(ingreso_id=ingreso.id)  # 200 → quedan 200
     assert decidir_operacion(impuestos.id, belo=belo).estado == EstadoOperacion.APROBADA
-    ahorro_op = crear_operacion(tipo="ahorro_rendimiento", monto=Decimal(150), destino="rendimiento_usdc",
+    ahorro_op = crear_operacion(tipo="ahorro_rendimiento", monto=Decimal(150), destino="2",
                                 ingreso_id=ingreso.id)  # 400 − 200 − 150 = 50 < 100
     final = decidir_operacion(ahorro_op.id, belo=belo)
     assert (final.estado, final.regla_aplicada) == (EstadoOperacion.REQUIERE_APROBACION, "seguridad.colchon")
@@ -228,8 +228,8 @@ def test_escenario_de_la_demo_deja_margen_al_planificador(crear_operacion):
     ingreso = registrar_ingreso("1000", "USD", "Estudio Norte")
     belo = Belo()  # 1.150 USD y 80.000 ARS tras el ingreso; 1.729 ARS/USD
     plan = [
-        {"tipo": "separar_impuestos", "monto": Decimal(200), "destino": "reserva_impuestos"},
-        {"tipo": "ahorro_rendimiento", "monto": Decimal(180), "destino": "rendimiento_usdc"},  # 18%
+        {"tipo": "separar_impuestos", "monto": Decimal(200), "destino": "1"},
+        {"tipo": "ahorro_rendimiento", "monto": Decimal(180), "destino": "2"},  # 18%
         {"tipo": "conversion", "monto": Decimal("187.97"), "moneda_destino": "ARS", "destino": "cuenta_ars"},
     ]
     decisiones = [decidir_operacion(crear_operacion(ingreso_id=ingreso.id, **p).id, belo=belo).regla_aplicada
@@ -261,7 +261,7 @@ SALDOS_CON_RESERVA = [  # con 80.000 ARS, esa conversión saldría sola si no fu
     {"monto": Decimal("9.99"), "destino": "comercio:streaming_plus"},
     {"agente": "ingresos", "tipo": "conversion", "monto": Decimal(150), "moneda_destino": "ARS",
      "destino": "cuenta_ars"},
-    {"agente": "ingresos", "tipo": "ahorro_rendimiento", "monto": Decimal(150), "destino": "rendimiento_usdc"},
+    {"agente": "ingresos", "tipo": "ahorro_rendimiento", "monto": Decimal(150), "destino": "2"},
 ])
 def test_la_reserva_de_impuestos_nunca_se_usa_sola(cambios):
     d = decidir(op(origen="reserva_impuestos", **cambios), reglas=Reglas(), saldos=SALDOS_CON_RESERVA)

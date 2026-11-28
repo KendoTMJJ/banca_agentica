@@ -4,14 +4,16 @@ Ante un ingreso registrado por la API propone, en este orden y siempre desde la 
 moneda del ingreso (``cuenta_de_ingreso``: USD → ``cuenta_usd``; las monedas aceptadas están en
 ``MONEDAS_DE_INGRESO``):
 
-1. ``separar_impuestos``: el porcentaje del mandato, a ``reserva_impuestos``. Nunca lo elige el plan.
+1. ``separar_impuestos``: el porcentaje del mandato, a la alcancía de impuestos del mandato
+   (``reglas.ingresos.alcancia_impuestos``). Nunca lo elige el plan.
 2. ``ahorro_rendimiento``: el porcentaje que eligió el planificador (si es válido) o el del
-   mandato, a ``reglas.ingresos.destino_ahorro``.
+   mandato, a la alcancía de ahorro (``reglas.ingresos.alcancia_ahorro``).
 3. ``conversion`` a moneda local: lo que eligió el planificador, como máximo lo que falta
    para los gastos fijos del mes (sin bajar del colchón de la cuenta de origen); sin plan, todo eso.
 
-(Los destinos de impuestos y ahorro pasarán a ser las alcancías del mandato cuando el núcleo
-las publique.)
+Impuestos y ahorro no mueven plata por sí solos: Belo no permite mover dinero a una alcancía por
+API, así que el ejecutor le deja a la persona la instrucción de hacerlo. Mientras tanto, esa plata
+cuenta como comprometida y ningún pago la usa.
 
 El orden importa: primero se aparta lo intocable (impuestos y ahorro) y después se
 convierte, con lo que queda del ingreso.
@@ -55,10 +57,7 @@ from backend.core.modelos import (
     validar_monto,
 )
 from backend.core.operaciones import guardar_operacion, obtener_por_clave
-from backend.core.reglas import (
-    CUENTA_IMPUESTOS,
-    obtener_reglas,
-)
+from backend.core.reglas import obtener_reglas
 
 # Monedas en las que se aceptan ingresos. Agregar USDC cuando el núcleo lo soporte como origen
 # (``cuenta_operativa(USDC)``, colchón y tope de conversión): el resto del agente ya lo usa.
@@ -255,7 +254,7 @@ def proponer_operaciones_ingreso(
         proponer(
             TipoOperacion.SEPARAR_IMPUESTOS,
             impuestos,
-            CUENTA_IMPUESTOS,
+            reglas.ingresos.alcancia_impuestos,
             f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} {moneda} para impuestos, "
             "según tu regla.",
         )
@@ -271,7 +270,7 @@ def proponer_operaciones_ingreso(
         proponer(
             TipoOperacion.AHORRO_RENDIMIENTO,
             ahorro,
-            reglas.ingresos.destino_ahorro,
+            reglas.ingresos.alcancia_ahorro,
             f"{texto}: {_con_punto(razon)}" if razon else f"{texto}, según tu regla.",
         )
 

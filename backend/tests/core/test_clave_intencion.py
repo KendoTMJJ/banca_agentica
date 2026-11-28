@@ -18,7 +18,7 @@ from backend.core.operaciones import guardar_operacion, listar_operaciones
 def impuestos(ingreso_id: str | None, **cambios) -> Operacion:
     datos = {
         "thread_id": "hilo-1", "agente": "ingresos", "tipo": "separar_impuestos", "monto": Decimal(200),
-        "moneda": "USD", "origen": "cuenta_usd", "destino": "reserva_impuestos", "motivo": "20%",
+        "moneda": "USD", "origen": "cuenta_usd", "destino": "1", "motivo": "20%",
         "ingreso_id": ingreso_id, **cambios,
     }
     return Operacion(**datos)

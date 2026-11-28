@@ -32,7 +32,7 @@ def crear_operacion():
             "monto": Decimal("200.00"),
             "moneda": "USD",
             "origen": "cuenta_usd",
-            "destino": "reserva_impuestos",
+            "destino": "1",
             "motivo": "20% para impuestos",
         }
         datos.update(cambios)

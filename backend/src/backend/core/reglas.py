@@ -34,6 +34,8 @@ from backend.core.operaciones import listar_operaciones
 
 PREFIJO_COMERCIO = "comercio:"
 PREFIJO_TARJETA = "tarjeta:"
+# OBSOLETO (alias temporal): los impuestos van a la alcancía del mandato
+# (ReglasIngresos.alcancia_impuestos). Queda para el código viejo y para CUENTAS_PROTEGIDAS.
 CUENTA_IMPUESTOS = "reserva_impuestos"
 # Dinero apartado: nada automático lo usa como origen.
 CUENTAS_PROTEGIDAS = {CUENTA_IMPUESTOS} | CUENTAS_AHORRO
@@ -275,9 +277,9 @@ def _evaluar_reglas(
     #    en su moneda, una sola vez.
     if tipo in (TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO):
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-            destino, nombre = CUENTA_IMPUESTOS, "impuestos"
+            destino, nombre = reglas.ingresos.alcancia_impuestos, "impuestos"
         else:
-            destino, nombre = reglas.ingresos.destino_ahorro, "ahorro"
+            destino, nombre = reglas.ingresos.alcancia_ahorro, "ahorro"
         regla = f"ingresos.porcentaje_{nombre}"
         ingreso = contexto.ingreso
         if ingreso is None:
@@ -290,7 +292,11 @@ def _evaluar_reglas(
                 f"El ingreso fue en {ingreso.moneda}, no en {operacion.moneda}",
             )
         if operacion.destino != destino:
-            return _preguntar(regla, f"El destino debería ser '{destino}'")
+            # Apartar plata a cualquier otro lado no es un pedido raro: es salirse del mandato.
+            return _bloquear(
+                "ingresos.alcancia_distinta",
+                f"Tus {nombre} solo van a tu alcancía '{destino}', no a '{operacion.destino}'",
+            )
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
             porcentaje = reglas.ingresos.porcentaje_impuestos
             esperado = calcular_porcentaje(ingreso.monto, porcentaje)

@@ -242,7 +242,7 @@ from backend.core.modelos import cuenta_operativa
 
 
 @pytest.mark.parametrize(("moneda", "cuenta"), [("USD", "cuenta_usd"), ("ARS", "cuenta_ars"), ("COP", "cuenta_cop"),
-                                                ("BRL", "cuenta_brl"), ("MXN", "cuenta_mxn"), ("USDC", None)])
+                                                ("BRL", "cuenta_brl"), ("MXN", "cuenta_mxn"), ("USDC", "cuenta_usdc")])
 def test_convencion_de_cuentas_operativas(moneda, cuenta):
     assert cuenta_operativa(moneda) == cuenta
 
