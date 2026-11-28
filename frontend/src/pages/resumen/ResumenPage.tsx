@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import VisualRepartoBar from "../../components/explicacion/VisualRepartoBar";
+import PanelCotizaciones from "../../components/resumen/PanelCotizaciones";
 import { describirCuenta, ESPERAN_A_LA_PERSONA, ESTADOS, TIPOS } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
 import type { Alcancia, Cotizacion } from "../../interfaces/cuenta/cuenta.interface";
@@ -320,6 +321,8 @@ interface PropsCuerpo {
   porcentajeImpuestos: string | null;
 }
 
+const pedirCotizaciones = () => cuentaService.cotizaciones();
+
 /** Se monta de nuevo con cada cobro (key = ingresoId): la explicación se pide una sola vez. */
 const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImpuestos }: PropsCuerpo) => {
   const ingresoId = grupo?.ingresoId;
@@ -334,6 +337,8 @@ const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImp
     [ingresoId],
   );
   const flujo = useConsulta(pedirFlujo, 5000);
+  // Cotizaciones en la moneda de la cuenta (no la del mandato por defecto).
+  const cotizaciones = useConsulta(pedirCotizaciones, 60000, "No pude leer las cotizaciones de belo.");
   const propuesta = flujo.datos?.fase === "reparto" ? flujo.datos.reparto : null;
   const cuantas = pendientes.length + (propuesta ? 1 : 0);
   const destacada = grupo && [...grupo.operaciones].sort((a, b) =>
@@ -355,8 +360,10 @@ const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImp
         {grupo && destacada && (
           <PanelPorQue op={destacada} frase={explicacion.datos?.frases[destacada.id]} />
         )}
-        <PanelSaldos alcancias={alcancias} monedaLocal={cotizacion?.moneda_local ?? null} />
+        <PanelSaldos alcancias={alcancias} monedaLocal={cotizaciones.datos?.moneda_local ?? cotizacion?.moneda_local ?? null} />
       </div>
+
+      <PanelCotizaciones datos={cotizaciones.datos} error={cotizaciones.error} cargando={cotizaciones.cargando} />
     </>
   );
 };
@@ -441,11 +448,17 @@ const ResumenPage = () => {
     <div className='pagina resumen'>
       {ofrecerBienvenida && (
         <section className='panel oferta-bienvenida' aria-labelledby='titulo-bienvenida'>
+          <span className='oferta-bienvenida__brillo' aria-hidden='true' />
           <div className='oferta-bienvenida__texto'>
+            <span className='oferta-bienvenida__meta'><span className='oferta-bienvenida__punto' aria-hidden='true' />5 pasos · unos 3 minutos</span>
             <h2 id='titulo-bienvenida' className='titulo-panel'>¿Primera vez? Armemos tu mandato</h2>
             <p className='tarea__texto'>En cinco pasos le dices al agente qué puede hacer con tu plata, y lo pruebas antes de activarlo.</p>
           </div>
-          <Link to='/bienvenida/1' className='boton boton--primario'>Empezar</Link>
+          <Link to='/bienvenida/1' className='boton boton--primario boton--flecha oferta-bienvenida__boton'>
+            Empezar
+            <svg className='boton__flecha' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2.4'
+                 strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'><path d='M5 12h14M13 6l6 6-6 6' /></svg>
+          </Link>
         </section>
       )}
       {operaciones.error && <p className='aviso aviso--error'>{operaciones.error}</p>}

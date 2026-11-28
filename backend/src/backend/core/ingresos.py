@@ -12,6 +12,9 @@ from decimal import Decimal
 from backend.core.db import conexion
 from backend.core.modelos import Ingreso, Moneda
 
+# Belo no dice quién envía un depósito: así queda el cliente hasta que la persona lo concilia.
+SIN_NOMBRE = "Depósito en Belo"
+
 
 def registrar_ingreso(monto: Decimal | str, moneda: Moneda | str, cliente: str, descripcion: str = "",
                       referencia_externa: str | None = None) -> Ingreso:
@@ -42,6 +45,13 @@ def obtener_ingreso(ingreso_id: str) -> Ingreso | None:
     with conexion() as con:
         fila = con.execute("SELECT * FROM ingresos WHERE id = ?", (ingreso_id,)).fetchone()
     return Ingreso(**dict(fila)) if fila else None
+
+
+def listar_ingresos(limite: int = 50) -> list[Ingreso]:
+    """Más recientes primero."""
+    with conexion() as con:
+        filas = con.execute("SELECT * FROM ingresos ORDER BY creado_en DESC LIMIT ?", (limite,)).fetchall()
+    return [Ingreso(**dict(f)) for f in filas]
 
 
 def obtener_ingreso_por_referencia(referencia_externa: str) -> Ingreso | None:

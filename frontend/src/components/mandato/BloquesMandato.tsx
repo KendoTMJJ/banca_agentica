@@ -1,8 +1,9 @@
+import { useState } from "react";
 import type { Alcancia } from "../../interfaces/cuenta/cuenta.interface";
-import { TIPOS_DESTINO } from "../../interfaces/reglas/reglas.interface";
 import type { GastoFijo, MontoConMoneda, Reglas, TipoDestino } from "../../interfaces/reglas/reglas.interface";
 import { formatearMonto, formatearPorcentaje } from "../../utils/formato";
-import { alcanciasRepetidas, enPalabras, nombreGasto } from "../../utils/mandato";
+import { alcanciasRepetidas, enPalabras } from "../../utils/mandato";
+import { ElegirMoneda, TarjetaGasto, TarjetaLimite, TarjetaPorcentaje } from "./TarjetasMandato";
 
 /**
  * Bloques del mandato (mandato.dc.html). Son los mismos en /mandato y en el onboarding
@@ -11,11 +12,6 @@ import { alcanciasRepetidas, enPalabras, nombreGasto } from "../../utils/mandato
 
 export type Cambiar = (cambio: (r: Reglas) => void) => void;
 
-const MONEDAS_LOCALES: [string, string][] = [
-  ["ARS", "Argentina"], ["COP", "Colombia"], ["BRL", "Brasil"], ["MXN", "México"],
-  ["PEN", "Perú"], ["CLP", "Chile"], ["BOB", "Bolivia"],
-];
-const MONEDAS = ["USD", ...MONEDAS_LOCALES.map(([m]) => m)];
 
 const Check = () => (
   <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='3'
@@ -25,23 +21,6 @@ const Check = () => (
 );
 
 // ─── Campos ──────────────────────────────────────────────────────────────────────────────────
-
-const CampoMonto = ({ id, etiqueta, ayuda, valor, alCambiar }: {
-  id: string; etiqueta: string; ayuda: string; valor: MontoConMoneda; alCambiar: (v: MontoConMoneda) => void;
-}) => (
-  <div className='campo-mandato'>
-    <label htmlFor={id} className='campo-mandato__etiqueta'>{etiqueta}</label>
-    <div className='campo-mandato__fila'>
-      <input id={id} className='campo-pildora campo-pildora--monto cifra' inputMode='decimal' value={valor.monto}
-             aria-describedby={`${id}-ayuda`} onChange={(e) => alCambiar({ ...valor, monto: e.target.value })} />
-      <select className='campo-pildora' aria-label={`${etiqueta}: moneda`} value={valor.moneda}
-              onChange={(e) => alCambiar({ ...valor, moneda: e.target.value })}>
-        {MONEDAS.map((m) => <option key={m}>{m}</option>)}
-      </select>
-    </div>
-    <span id={`${id}-ayuda`} className='campo-mandato__ayuda'>{ayuda}</span>
-  </div>
-);
 
 /** Tarjetas seleccionables con las alcancías de belo (un grupo de radios). */
 const ElegirAlcancia = ({ nombre, leyenda, valor, alcancias, alCambiar }: {
@@ -78,20 +57,15 @@ export const BloqueCobro = ({ reglas, cambiar, alcancias, errorAlcancias }: {
 }) => {
   const r = reglas;
   const hayAlcancias = Boolean(alcancias && alcancias.length > 0);
+  const [impuestosAbierto, setImpuestosAbierto] = useState(false);
   return (
     <section className='panel bloque-mandato' aria-labelledby='bloque-cobro'>
       <h2 id='bloque-cobro' className='bloque-mandato__titulo'>Cada cobro</h2>
 
-      <div className='campo-mandato'>
-        <label htmlFor='mandato-impuestos' className='campo-mandato__etiqueta'>Para impuestos</label>
-        <div className='campo-mandato__fila'>
-          <input id='mandato-impuestos' className='campo-pildora campo-pildora--pct cifra' inputMode='decimal'
-                 value={r.ingresos.porcentaje_impuestos} aria-describedby='mandato-impuestos-ayuda'
-                 onChange={(e) => cambiar((x) => { x.ingresos.porcentaje_impuestos = e.target.value; })} />
-          <span className='campo-mandato__unidad'>% de cada cobro</span>
-        </div>
-        <span id='mandato-impuestos-ayuda' className='campo-mandato__ayuda'>Siempre exacto. La IA nunca decide este número.</span>
-      </div>
+      <TarjetaPorcentaje id='mandato-impuestos' titulo='Para impuestos' significado='Siempre exacto. La IA nunca decide este número.'
+                         valor={r.ingresos.porcentaje_impuestos} abierto={impuestosAbierto}
+                         alAlternar={() => setImpuestosAbierto((v) => !v)}
+                         alCambiar={(v) => cambiar((x) => { x.ingresos.porcentaje_impuestos = v; })} />
 
       {hayAlcancias ? (
         <>
@@ -118,12 +92,9 @@ export const BloqueCobro = ({ reglas, cambiar, alcancias, errorAlcancias }: {
       )}
 
       <div className='campo-mandato'>
-        <label htmlFor='mandato-moneda' className='campo-mandato__etiqueta'>Tu moneda local</label>
-        <select id='mandato-moneda' className='campo-pildora campo-pildora--select' value={r.moneda_local}
-                aria-describedby='mandato-moneda-ayuda' onChange={(e) => cambiar((x) => { x.moneda_local = e.target.value; })}>
-          {MONEDAS_LOCALES.map(([m, pais]) => <option key={m} value={m}>{m} · {pais}</option>)}
-        </select>
-        <span id='mandato-moneda-ayuda' className='campo-mandato__ayuda'>Convierto a esta moneda lo justo para tus gastos fijos.</span>
+        <span className='campo-mandato__etiqueta'>Tu moneda local</span>
+        <ElegirMoneda etiqueta='Tu moneda local' valor={r.moneda_local} alCambiar={(m) => cambiar((x) => { x.moneda_local = m; })} />
+        <span className='campo-mandato__ayuda'>Convierto a esta moneda lo justo para tus gastos fijos.</span>
       </div>
     </section>
   );
@@ -131,23 +102,45 @@ export const BloqueCobro = ({ reglas, cambiar, alcancias, errorAlcancias }: {
 
 // ─── Límites ─────────────────────────────────────────────────────────────────────────────────
 
+/** Qué parte del presupuesto del mes es un monto (null si no son la misma moneda o no hay números). */
+function delPresupuesto(valor: MontoConMoneda, presupuesto: MontoConMoneda): number | null {
+  const v = Number(valor.monto), p = Number(presupuesto.monto);
+  return valor.moneda === presupuesto.moneda && v > 0 && p > 0 ? v / p : null;
+}
+
 export const BloqueLimites = ({ reglas, cambiar }: { reglas: Reglas; cambiar: Cambiar }) => {
   const r = reglas;
   const colchon = r.seguridad.saldo_minimo[0] ?? { monto: "0", moneda: "USD" };
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const alternar = (id: string) => setAbiertos((previos) => {
+    const nuevos = new Set(previos);
+    if (nuevos.has(id)) nuevos.delete(id); else nuevos.add(id);
+    return nuevos;
+  });
+  const presupuesto = r.pagos.presupuesto_mensual;
+
   return (
     <section className='panel bloque-mandato' aria-labelledby='bloque-limites'>
       <h2 id='bloque-limites' className='bloque-mandato__titulo'>Tus límites</h2>
-      <div className='bloque-mandato__campos'>
-        <CampoMonto id='mandato-limite' etiqueta='Pago solo hasta' ayuda='Lo que pase de ahí, te lo pregunto.'
-                    valor={r.pagos.limite_sin_aprobacion} alCambiar={(v) => cambiar((x) => { x.pagos.limite_sin_aprobacion = v; })} />
-        <CampoMonto id='mandato-presupuesto' etiqueta='Presupuesto del mes' ayuda='Entre pagos y gastos fijos, no gasto más que esto.'
-                    valor={r.pagos.presupuesto_mensual} alCambiar={(v) => cambiar((x) => { x.pagos.presupuesto_mensual = v; })} />
-        <CampoMonto id='mandato-colchon' etiqueta='Nunca dejarte con menos de' ayuda='Tu colchón: nada automático lo toca.'
-                    valor={colchon}
-                    alCambiar={(v) => cambiar((x) => { x.seguridad.saldo_minimo = [v, ...x.seguridad.saldo_minimo.slice(1)]; })} />
-        <CampoMonto id='mandato-tope' etiqueta='Pagos automáticos por día, hasta' ayuda='Un freno por si algo sale mal.'
-                    valor={r.seguridad.tope_diario_automatico}
-                    alCambiar={(v) => cambiar((x) => { x.seguridad.tope_diario_automatico = v; })} />
+      <p className='bloque-mandato__bajada'>Lo que el agente no puede cruzar solo. Toca una regla para cambiarla.</p>
+      <div className='reglas'>
+        <TarjetaLimite id='mandato-limite' icono='limite' titulo='Pago solo hasta' significado='Lo que pase de ahí, te lo pregunto.'
+                       valor={r.pagos.limite_sin_aprobacion} proporcion={delPresupuesto(r.pagos.limite_sin_aprobacion, presupuesto)}
+                       abierto={abiertos.has("limite")} alAlternar={() => alternar("limite")}
+                       alCambiar={(v) => cambiar((x) => { x.pagos.limite_sin_aprobacion = v; })} />
+        <TarjetaLimite id='mandato-presupuesto' icono='presupuesto' titulo='Presupuesto del mes'
+                       significado='Entre pagos y gastos fijos, no gasto más que esto.' valor={presupuesto}
+                       abierto={abiertos.has("presupuesto")} alAlternar={() => alternar("presupuesto")}
+                       alCambiar={(v) => cambiar((x) => { x.pagos.presupuesto_mensual = v; })} />
+        <TarjetaLimite id='mandato-colchon' icono='colchon' titulo='Nunca dejarte con menos de'
+                       significado='Tu colchón: nada automático lo toca.' valor={colchon}
+                       abierto={abiertos.has("colchon")} alAlternar={() => alternar("colchon")}
+                       alCambiar={(v) => cambiar((x) => { x.seguridad.saldo_minimo = [v, ...x.seguridad.saldo_minimo.slice(1)]; })} />
+        <TarjetaLimite id='mandato-tope' icono='tope' titulo='Pagos automáticos por día, hasta'
+                       significado='Un freno por si algo sale mal.' valor={r.seguridad.tope_diario_automatico}
+                       proporcion={delPresupuesto(r.seguridad.tope_diario_automatico, presupuesto)}
+                       abierto={abiertos.has("tope")} alAlternar={() => alternar("tope")}
+                       alCambiar={(v) => cambiar((x) => { x.seguridad.tope_diario_automatico = v; })} />
       </div>
     </section>
   );
@@ -157,6 +150,9 @@ export const BloqueLimites = ({ reglas, cambiar }: { reglas: Reglas; cambiar: Ca
 
 export const BloqueGastos = ({ reglas, cambiar }: { reglas: Reglas; cambiar: Cambiar }) => {
   const gastos = reglas.pagos.gastos_fijos;
+  // Un gasto abierto a la vez: la lista no se vuelve una pared de campos.
+  const [abierto, setAbierto] = useState<number | null>(null);
+  const [nuevo, setNuevo] = useState<number | null>(null);
   const cambiarGasto = (i: number, cambio: Partial<GastoFijo>) =>
     cambiar((x) => { x.pagos.gastos_fijos[i] = { ...x.pagos.gastos_fijos[i], ...cambio }; });
   // El borrador conserva el tipo aunque falte la dirección; al guardar, sin dirección pasa a null.
@@ -165,86 +161,43 @@ export const BloqueGastos = ({ reglas, cambiar }: { reglas: Reglas; cambiar: Cam
       const g = x.pagos.gastos_fijos[i];
       g.destino = { direccion: g.destino?.direccion ?? "", tipo: g.destino?.tipo ?? "ALIAS", ...cambio };
     });
-  const sinDestino = gastos.filter((g) => g.comercio.trim() && !g.destino?.direccion?.trim());
+  const quitar = (i: number) => {
+    cambiar((x) => { x.pagos.gastos_fijos.splice(i, 1); });
+    setAbierto((a) => (a === null || a === i ? null : a > i ? a - 1 : a));
+    setNuevo(null);
+  };
+  const agregar = () => {
+    cambiar((x) => { x.pagos.gastos_fijos.push({ comercio: "", monto: "", moneda: x.moneda_local, prioridad: 3, destino: null }); });
+    setAbierto(gastos.length);
+    setNuevo(gastos.length);
+  };
+  const sinDestino = gastos.filter((g) => g.comercio.trim() && !g.destino?.direccion?.trim()).length;
 
   return (
     <section className='panel bloque-mandato bloque-mandato--gastos' aria-labelledby='bloque-gastos'>
-      <h2 id='bloque-gastos' className='bloque-mandato__titulo'>Tus gastos fijos</h2>
-      <p className='bloque-mandato__bajada'>
-        Prioridad 1 es lo primero que pago si no alcanza. Solo le pago a la dirección que pongas aquí, nunca a la que traiga una factura.
-      </p>
-
-      <div className='gastos-fijos'>
-        <div className='gastos-fijos__cabecera' aria-hidden='true'>
-          <span className='gastos-fijos__col--gasto'>Gasto</span>
-          <span className='gastos-fijos__col--monto'>Monto</span>
-          <span className='gastos-fijos__col--moneda'>Moneda</span>
-          <span className='gastos-fijos__col--prioridad'>Prioridad</span>
-          <span className='gastos-fijos__col--tipo'>Tipo</span>
-          <span className='gastos-fijos__col--direccion'>Dirección de pago</span>
-        </div>
-        <ul className='gastos-fijos__lista'>
-          {gastos.map((g, i) => {
-            const falta = !g.destino?.direccion?.trim();
-            const nombre = nombreGasto(g.comercio) || "gasto";
-            return (
-              <li key={i} className='gastos-fijos__fila'>
-                {/* Cada campo con su rótulo: en el celular la cabecera de columnas no se ve */}
-                <label className='gastos-fijos__celda gastos-fijos__col--gasto'>
-                  <span className='gastos-fijos__rotulo'>Gasto</span>
-                  <input className='campo-pildora gastos-fijos__nombre' value={g.comercio} placeholder='p. ej. alquiler'
-                         onChange={(e) => cambiarGasto(i, { comercio: e.target.value })} />
-                </label>
-                <label className='gastos-fijos__celda gastos-fijos__col--monto'>
-                  <span className='gastos-fijos__rotulo'>Monto</span>
-                  <input className='campo-pildora cifra gastos-fijos__monto' inputMode='decimal' value={g.monto}
-                         onChange={(e) => cambiarGasto(i, { monto: e.target.value })} />
-                </label>
-                <label className='gastos-fijos__celda gastos-fijos__col--moneda'>
-                  <span className='gastos-fijos__rotulo'>Moneda</span>
-                  <select className='campo-pildora' value={g.moneda} onChange={(e) => cambiarGasto(i, { moneda: e.target.value })}>
-                    {MONEDAS.map((m) => <option key={m}>{m}</option>)}
-                  </select>
-                </label>
-                <label className='gastos-fijos__celda gastos-fijos__col--prioridad'>
-                  <span className='gastos-fijos__rotulo'>Prioridad</span>
-                  <select className='campo-pildora' value={g.prioridad} onChange={(e) => cambiarGasto(i, { prioridad: Number(e.target.value) })}>
-                    {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                </label>
-                <label className='gastos-fijos__celda gastos-fijos__col--tipo'>
-                  <span className='gastos-fijos__rotulo'>Tipo</span>
-                  <select className='campo-pildora' value={g.destino?.tipo ?? "ALIAS"}
-                          onChange={(e) => cambiarDestino(i, { tipo: e.target.value as TipoDestino })}>
-                    {TIPOS_DESTINO.map((t) => <option key={t}>{t}</option>)}
-                  </select>
-                </label>
-                <label className='gastos-fijos__celda gastos-fijos__col--direccion'>
-                  <span className='gastos-fijos__rotulo'>Dirección de pago</span>
-                  <input className={`campo-pildora ${falta ? "campo-pildora--falta" : ""}`} value={g.destino?.direccion ?? ""}
-                         placeholder='Falta a dónde pagar' onChange={(e) => cambiarDestino(i, { direccion: e.target.value })} />
-                </label>
-                <button type='button' className='quitar' aria-label={`Quitar ${nombre}`}
-                        onClick={() => cambiar((x) => { x.pagos.gastos_fijos.splice(i, 1); })}>
-                  <svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2.6' aria-hidden='true'>
-                    <path d='M6 6l12 12M18 6L6 18' />
-                  </svg>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+      <div className='bloque-mandato__encabezado'>
+        <h2 id='bloque-gastos' className='bloque-mandato__titulo'>Tus gastos fijos</h2>
+        <span className='bloque-mandato__cuenta'>
+          {gastos.length} {gastos.length === 1 ? "gasto" : "gastos"}
+          {sinDestino > 0 && <span className='bloque-mandato__falta'> · {sinDestino} sin a dónde pagar</span>}
+        </span>
       </div>
+      <p className='bloque-mandato__bajada'>Los pago yo cada mes, en orden de prioridad. Toca uno para editarlo.</p>
 
-      {sinDestino.map((g) => (
-        <p key={g.comercio} className='campo-mandato__ayuda campo-mandato__ayuda--falta'>
-          Mientras {nombreGasto(g.comercio)} no tenga a dónde pagarse, no lo propongo.
-        </p>
-      ))}
+      <ul className='gastos-tarjetas'>
+        {gastos.map((g, i) => (
+          <li key={i}>
+            <TarjetaGasto indice={i} gasto={g} abierto={abierto === i} enfocar={nuevo === i}
+                          alAlternar={() => { setAbierto((a) => (a === i ? null : i)); setNuevo(null); }}
+                          alCambiar={(c) => cambiarGasto(i, c)} alCambiarDestino={(c) => cambiarDestino(i, c)}
+                          alQuitar={() => quitar(i)} />
+          </li>
+        ))}
+      </ul>
 
-      <button type='button' className='boton boton--contorno boton--chico bloque-mandato__agregar'
-              onClick={() => cambiar((x) => { x.pagos.gastos_fijos.push({ comercio: "", monto: "", moneda: x.moneda_local, prioridad: 3, destino: null }); })}>
-        Agregar gasto
+      <button type='button' className='gastos-tarjetas__agregar' onClick={agregar}>
+        <span className='gastos-tarjetas__mas' aria-hidden='true'>+</span>
+        Agregar gasto fijo
       </button>
     </section>
   );

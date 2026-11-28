@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS analisis (
     fecha      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_analisis_tipo ON analisis (tipo, fecha);
+
+-- De qué cliente es cada cobro de Belo (Belo no lo dice): lo sugiere el agente, lo confirma la persona.
+CREATE TABLE IF NOT EXISTS conciliaciones (
+    ingreso_id TEXT PRIMARY KEY,
+    cliente    TEXT,
+    estado     TEXT NOT NULL CHECK (estado IN ('sugerida', 'confirmada')),
+    confianza  TEXT,
+    motivo     TEXT NOT NULL DEFAULT '',
+    fecha      TEXT NOT NULL
+);
 """
 
 
@@ -137,7 +147,7 @@ def inicializar_bd() -> None:
         _migrar(con)
 
 
-TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis")
+TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis", "conciliaciones")
 
 
 def reiniciar_bd() -> None:

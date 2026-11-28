@@ -52,6 +52,7 @@ from backend.agentes.llm import (
 )
 from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import obtener_belo
+from backend.core.conciliaciones import cliente_del_ingreso
 from backend.core.historial import (
     obtener_historial,
     pagos_fuera_del_agente,
@@ -414,8 +415,10 @@ def planificar_ingreso(estado: dict, config: RunnableConfig, llm: Any) -> dict:
     historial = obtener_historial(belo)
     pagados = comercios_pagados_en_mes() | {p.comercio for p in pagos_fuera_del_agente(reglas, historial.movimientos)}
     pendientes = _gastos_pendientes(reglas, pagados)
+    # Belo no dice quién pagó: se usa el cliente conciliado (sugerido o confirmado) si lo hay.
+    cliente = cliente_del_ingreso(evento.ingreso_id) or evento.cliente
     panorama = panorama_del_mes(historial.movimientos, reglas,
-                                cobro_actual={"cliente": evento.cliente, "monto": str(evento.monto)})
+                                cobro_actual={"cliente": cliente, "monto": str(evento.monto)})
 
     # Si este ingreso ya tiene propuestas, no se vuelve a llamar al LLM: otra respuesta
     # cambiaría los montos y chocaría con la clave de idempotencia. Ingresos reusa las guardadas.

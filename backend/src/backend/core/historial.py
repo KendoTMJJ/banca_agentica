@@ -22,7 +22,9 @@ from pathlib import Path
 
 from backend import config
 from backend.belo import ErrorBeloNoDisponible
+from backend.core.conciliaciones import clientes_por_movimiento
 from backend.core.idempotencia import gestor_idempotencia
+from backend.core.ingresos import SIN_NOMBRE
 from backend.core.modelos import Reglas, TipoOperacion, ahora
 from backend.core.operaciones import listar_operaciones
 
@@ -123,7 +125,10 @@ def obtener_historial(belo, hoy: datetime | None = None, meses: int = MESES_DE_H
     belo_respondio = True
     try:
         reales = belo.obtener_movimientos(desde=desde.isoformat(), limite=100)
-        movimientos.extend({**m, "origen": "belo"} for m in reales if isinstance(m, dict))
+        conciliados = clientes_por_movimiento()   # Belo no dice quién pagó: lo confirmó la persona
+        movimientos.extend({**m, "origen": "belo", **({"contraparte": conciliados[str(m.get("id"))]}
+                                                      if str(m.get("id")) in conciliados else {})}
+                           for m in reales if isinstance(m, dict))
     except (ErrorBeloNoDisponible, OSError, AttributeError):   # AttributeError: un cliente sin movimientos
         belo_respondio = False
     if config.historial_semilla():
@@ -245,9 +250,11 @@ def panorama_del_mes(movimientos: list[dict], reglas: Reglas, hoy: datetime | No
             continue
         if mov.get("estado") not in (None, "completada"):
             continue
-        nombre = nombre_seguro(mov.get("contraparte")) or "Sin nombre"
-        por_cliente.setdefault(nombre, []).append((fecha, monto))
         ingresos_por_mes[_clave_mes(fecha)] = ingresos_por_mes.get(_clave_mes(fecha), Decimal(0)) + monto
+        nombre = nombre_seguro(mov.get("contraparte"))
+        if nombre is None or nombre == SIN_NOMBRE:
+            continue   # sin conciliar: cuenta en el total del mes, pero no es de ningún cliente todavía
+        por_cliente.setdefault(nombre, []).append((fecha, monto))
 
     clientes, esperados = [], []
     for nombre, cobros in sorted(por_cliente.items()):
@@ -270,7 +277,8 @@ def panorama_del_mes(movimientos: list[dict], reglas: Reglas, hoy: datetime | No
     meses_previos = [v for k, v in ingresos_por_mes.items() if k != mes_actual]
     promedio_mensual = sum(meses_previos, Decimal(0)) / len(meses_previos) if meses_previos else None
 
-    pagados_fuera = {p.comercio for p in pagos_fuera_del_agente(reglas, movimientos, hoy, ids_propios=set())}
+    fuera = pagos_fuera_del_agente(reglas, movimientos, hoy, ids_propios=set())
+    pagados_fuera = {p.comercio for p in fuera}
     gastos = []
     for gasto in reglas.pagos.gastos_fijos:
         if gasto.comercio in pagados_fuera or gasto.destino is None:
@@ -289,6 +297,9 @@ def panorama_del_mes(movimientos: list[dict], reglas: Reglas, hoy: datetime | No
         "cobros_esperados": esperados,
         "cobros_esperados_total_usd": _dos(sum((Decimal(c["monto_estimado"]) for c in esperados), Decimal(0))),
         "gastos_proximos": gastos,
+        "pagos_por_fuera": [{"comercio": p.comercio, "monto": _dos(p.monto), "moneda": p.moneda,
+                             "dia": p.fecha.astimezone(zona).day} for p in fuera],
+        "meses_con_cobros": len(meses_previos),
     }
     if cobro_actual:
         actual = comparar_cobro(cobro_actual, clientes)

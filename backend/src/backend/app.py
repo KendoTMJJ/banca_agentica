@@ -13,6 +13,7 @@ from backend import (
     config,  # primero: carga backend/.env antes que cualquier otro módulo
 )
 from backend.api import (
+    conciliacion,
     consultas,
     demo,
     explicaciones,
@@ -88,6 +89,7 @@ app.include_router(demo.router)
 app.include_router(facturas.router)
 app.include_router(verificacion.router)
 app.include_router(inteligencia.router)
+app.include_router(conciliacion.router)
 
 
 @app.get("/salud", tags=["sistema"])

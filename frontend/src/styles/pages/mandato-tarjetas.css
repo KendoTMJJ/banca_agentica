@@ -1,0 +1,461 @@
+/* =====================================================================
+   Tarjetas desplegables del mandato: límites y gastos fijos
+   (cerradas se leen de un vistazo; abiertas se editan)
+   ===================================================================== */
+
+/* ==== Desplegable base ==== */
+.desplegable {
+  background: var(--bg);
+  border: 1px solid var(--line-panel);
+  border-radius: 24px;
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.desplegable:hover {
+  border-color: var(--line-strong);
+}
+
+.desplegable:not(.desplegable--abierto):hover {
+  transform: translateY(-1px);
+}
+
+.desplegable--abierto {
+  border-color: var(--belo-light);
+  box-shadow: 0 0 0 4px rgba(155, 107, 255, 0.12);
+}
+
+.desplegable__cabeza {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 18px var(--space-20);
+  background: none;
+  border: 0;
+  border-radius: 24px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desplegable__cabeza:focus-visible {
+  outline: 2px solid var(--belo-light);
+  outline-offset: 2px;
+}
+
+.desplegable__chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--faint);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), color 180ms ease;
+}
+
+.desplegable:hover .desplegable__chevron { color: var(--text); }
+.desplegable--abierto .desplegable__chevron { transform: rotate(180deg); color: var(--belo-light); }
+
+/* La altura se anima con grid-template-rows 0fr → 1fr */
+.desplegable__cuerpo {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease;
+}
+
+.desplegable--abierto .desplegable__cuerpo {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.desplegable__interior {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* La cifra hace un "tick" cuando cambia (se monta de nuevo con otra key) */
+@keyframes tick {
+  from { opacity: 0.35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ==== Límites: 2×2 de reglas ==== */
+.reglas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-16);
+  align-items: start;
+}
+
+.regla__cabeza {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-16);
+}
+
+.regla__icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--hecho);
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.desplegable--abierto .regla__icono {
+  background: var(--belo);
+  color: var(--text);
+}
+
+.regla__textos {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.regla__titulo {
+  font-size: var(--text-meta);
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+
+.regla__valor {
+  font-size: 26px;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-monto);
+  line-height: 1.2;
+  animation: tick 220ms ease-out;
+}
+
+.regla__valor--falta {
+  font-size: var(--text-destacado);
+  color: var(--espera);
+}
+
+.regla__significado {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.regla__medidor {
+  margin-top: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.regla__pista {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  height: 6px;
+}
+
+.regla__pista-fondo { fill: var(--line-panel); }
+
+.regla__barra {
+  fill: var(--hecho);
+  transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.regla__porcentaje {
+  font-size: var(--text-caption);
+  color: var(--faint);
+}
+
+.regla__editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: 0 var(--space-20) var(--space-20) calc(var(--space-20) + 56px);
+}
+
+/* − monto + */
+.paso-a-paso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.paso-a-paso__campo {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.paso-a-paso__boton {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 120ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.paso-a-paso__boton:hover { border-color: var(--hecho); color: var(--hecho); }
+.paso-a-paso__boton:active { transform: scale(0.92); }
+
+/* ==== Gastos fijos: acordeón ==== */
+.bloque-mandato__encabezado {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.bloque-mandato__cuenta {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.bloque-mandato__falta { color: var(--espera); }
+
+.gastos-tarjetas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.gasto__cabeza {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.gasto__inicial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-destacado);
+  transition: transform 180ms ease;
+}
+
+/* Lo más urgente se nota más: prioridad 1 en verde, 2 con borde verde */
+.gasto__inicial--p1 { background: var(--hecho); color: var(--negro); }
+.gasto__inicial--p2 { box-shadow: inset 0 0 0 2px var(--hecho); }
+
+.desplegable:hover .gasto__inicial { transform: scale(1.05); }
+
+.gasto__textos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gasto__nombre {
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gasto__destino {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-meta);
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gasto--sin-destino .gasto__destino { color: var(--espera); }
+
+.gasto__punto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--espera);
+  animation: respirar 1.8s ease-in-out infinite;
+}
+
+.gasto__derecha {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.gasto__monto {
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  animation: tick 220ms ease-out;
+}
+
+.gasto__prioridad {
+  font-size: var(--text-caption);
+  color: var(--faint);
+  padding: 2px 10px;
+  border-radius: var(--radio-pill);
+  background: var(--surface-2);
+}
+
+.gasto__prioridad--alta { color: var(--hecho); }
+
+.gasto__editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-20) var(--space-20);
+  border-top: 1px solid var(--line-panel);
+  margin: 0 var(--space-4);
+}
+
+.gasto__campo--ancho { grid-column: 1 / -1; }
+
+.gasto__editor .campo-pildora { width: 100%; }
+
+.gasto__pie {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.gasto__quitar { color: var(--alerta-texto); }
+
+/* Segmentado: prioridad y tipo de destino */
+.segmentado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segmentado__opcion {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 8px var(--space-16);
+  border-radius: var(--radio-pill);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+
+.segmentado__opcion:hover { border-color: var(--text); color: var(--text); }
+.segmentado__opcion:active { transform: scale(0.95); }
+
+.segmentado__opcion--activa,
+.segmentado__opcion--activa:hover {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--negro);
+}
+
+.segmentado__opcion:focus-visible {
+  outline: 2px solid var(--belo-light);
+  outline-offset: 2px;
+}
+
+/* Agregar: una tarjeta punteada que invita */
+.gastos-tarjetas__agregar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-16);
+  border: 1px dashed var(--line-strong);
+  border-radius: 24px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+}
+
+.gastos-tarjetas__agregar:hover {
+  border-color: var(--hecho);
+  color: var(--hecho);
+  background: var(--hecho-fondo);
+}
+
+.gastos-tarjetas__mas {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 220ms ease;
+}
+
+.gastos-tarjetas__agregar:hover .gastos-tarjetas__mas { transform: rotate(90deg); }
+
+/* ==== Celular ==== */
+@media (max-width: 640px) {
+  .desplegable__cabeza { padding: var(--space-16); gap: var(--space-8); }
+  .regla__editor { padding: 0 var(--space-16) var(--space-16); }
+  .gasto__editor { grid-template-columns: 1fr; padding: var(--space-8) var(--space-16) var(--space-16); }
+  .gasto__cabeza { gap: var(--space-12); }
+  .gasto__inicial { width: 38px; height: 38px; }
+  .regla__valor { font-size: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desplegable,
+  .desplegable__chevron,
+  .desplegable__cuerpo,
+  .regla__icono,
+  .regla__barra,
+  .paso-a-paso__boton,
+  .gasto__inicial,
+  .segmentado__opcion,
+  .gastos-tarjetas__agregar,
+  .gastos-tarjetas__mas {
+    transition: none;
+  }
+
+  .regla__valor,
+  .gasto__monto,
+  .gasto__punto {
+    animation: none;
+  }
+
+  .desplegable:not(.desplegable--abierto):hover,
+  .desplegable:hover .gasto__inicial,
+  .gastos-tarjetas__agregar:hover .gastos-tarjetas__mas {
+    transform: none;
+  }
+}

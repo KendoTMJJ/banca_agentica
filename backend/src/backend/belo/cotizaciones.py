@@ -122,4 +122,83 @@ class FuenteCotizaciones:
         }
 
 
+    # ------------------------------------------------ varias cotizaciones (sección "Cotizaciones")
+
+    def tabla_actual(self) -> dict[str, dict] | None:
+        """La tabla completa de precios (la misma consulta cacheada). None si Belo no responde."""
+        with self._candado:
+            return self._tabla_vigente()
+
+
+# Moneda local → su stablecoin en Belo (la que ve la persona en la app: "3.441,24 COLt").
+TOKEN_LOCAL = {"ARS": "ARGt", "BRL": "BRAt", "COP": "COLt", "PEN": "PERt", "MXN": "MEXt", "CLP": "CHLt", "BOB": "BOLt"}
+# Lo que se cotiza, en el orden en que lo muestra la app: dólares digitales primero.
+ACTIVOS = (("USDT", "Dólar digital"), ("USDC", "USD Coin"), ("ARGt", "Peso argentino"), ("BRAt", "Real brasileño"),
+           ("MEXt", "Peso mexicano"), ("CHLt", "Peso chileno"), ("COLt", "Peso colombiano"), ("PERt", "Sol peruano"),
+           ("BOLt", "Boliviano"))
+
+
+def _decimal(valor) -> Decimal | None:
+    try:
+        numero = Decimal(str(valor))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return numero if numero.is_finite() and numero > 0 else None
+
+
+def _redondear(valor: Decimal) -> str:
+    return str(valor.quantize(Decimal("0.0001") if valor < 1 else Decimal("0.01")))
+
+
+def precio_en(tabla: dict[str, dict], activo: str, token: str) -> tuple[Decimal, Decimal] | None:
+    """(vendes, compras): cuántos ``token`` recibes al vender 1 ``activo`` y cuántos pagas al comprarlo.
+
+    Con el par directo ``activo/token`` es (bid, ask). Si solo existe el inverso ``token/activo``,
+    vender 1 activo da 1/ask y comprarlo cuesta 1/bid.
+    """
+    directo = tabla.get(f"{activo}/{token}")
+    if directo:
+        bid, ask = _decimal(directo.get("bid")), _decimal(directo.get("ask"))
+        if bid and ask:
+            return bid, ask
+    inverso = tabla.get(f"{token}/{activo}")
+    if inverso:
+        bid, ask = _decimal(inverso.get("bid")), _decimal(inverso.get("ask"))
+        if bid and ask:
+            return Decimal(1) / ask, Decimal(1) / bid
+    return None
+
+
+def cotizaciones_en(moneda_local: str, fuente: "FuenteCotizaciones | None" = None) -> dict:
+    """Lo que cuesta cada activo en la moneda local, como la sección "Cotizaciones" de la app de Belo.
+
+    Sin la API de Belo (caída u offline) queda solo el dólar, con la tasa de respaldo, marcado así.
+    """
+    fuente = fuente or fuente_cotizaciones
+    moneda_local = moneda_local.upper()
+    token = TOKEN_LOCAL.get(moneda_local)
+    if token is None:
+        raise ValueError(f"Moneda local no soportada: {moneda_local}")
+    tabla = None if _modo_offline() else fuente.tabla_actual()
+    filas = []
+    if tabla:
+        for activo, nombre in ACTIVOS:
+            if activo == token:
+                continue
+            precio = precio_en(tabla, activo, token)
+            if precio is None:
+                continue
+            vendes, compras = precio
+            filas.append({"activo": activo, "nombre": nombre, "vendes": _redondear(vendes), "compras": _redondear(compras),
+                          "diferencia_pct": str(((compras - vendes) / vendes * 100).quantize(Decimal("0.01")))})
+    if not filas:
+        respaldo = RESPALDO.get(("USD", moneda_local))
+        filas = [{"activo": "USDT", "nombre": "Dólar digital", "vendes": _redondear(respaldo) if respaldo else None,
+                  "compras": None, "diferencia_pct": None}] if respaldo else []
+        return {"moneda_local": moneda_local, "token": token, "fuente": "respaldo",
+                "fecha": datetime.now(UTC).isoformat(), "cotizaciones": filas}
+    return {"moneda_local": moneda_local, "token": token, "fuente": "api",
+            "fecha": datetime.now(UTC).isoformat(), "cotizaciones": filas}
+
+
 fuente_cotizaciones = FuenteCotizaciones()

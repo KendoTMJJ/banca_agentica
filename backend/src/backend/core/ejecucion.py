@@ -16,6 +16,7 @@ En los dos casos, después el verificador lee Belo y pasa la operación a ``ejec
 """
 
 from collections.abc import Callable
+from decimal import Decimal
 
 from backend.belo import ErrorBeloNoDisponible, ErrorBeloRechazo
 from backend.core.idempotencia import gestor_idempotencia
@@ -95,6 +96,20 @@ def ejecutar_operacion(op_id: str, llamar_belo: Callable[[Operacion], dict]) -> 
 # ---------------------------------------------------------------- Belo en dos pasos
 
 
+def con_precio(cotizacion: dict) -> dict:
+    """La cotización con ``precio`` (moneda destino por unidad de origen). Belo real puede no
+    devolverlo: si trae ``monto`` y ``monto_destino``, se calcula y se marca ``precio_calculado``."""
+    if not isinstance(cotizacion, dict) or cotizacion.get("precio") not in (None, ""):
+        return cotizacion
+    try:
+        origen, destino = Decimal(str(cotizacion["monto"])), Decimal(str(cotizacion["monto_destino"]))
+    except (KeyError, ArithmeticError, ValueError, TypeError):
+        return cotizacion
+    if origen <= 0 or destino <= 0:
+        return cotizacion
+    return {**cotizacion, "precio": str((destino / origen).quantize(Decimal("0.0001"))), "precio_calculado": True}
+
+
 def ejecutar_en_dos_fases(
     op_id: str,
     cotizar: Callable[[Operacion], dict],
@@ -155,7 +170,7 @@ def ejecutar_en_dos_fases(
             "id_belo": id_belo,
             "link": confirmacion.get("link"),
             "vence_aprobacion": confirmacion.get("vence_aprobacion"),
-            "cotizacion": cotizacion,
+            "cotizacion": con_precio(cotizacion),
             "confirmacion": confirmacion,
         },
     )

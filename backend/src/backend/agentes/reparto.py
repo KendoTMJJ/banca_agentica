@@ -222,6 +222,8 @@ def contexto_del_mes(panorama: dict | None) -> dict | None:
         "gastos_fijos_sin_pagar": [
             {"comercio": g["comercio"], "dias_restantes": g.get("dias_restantes")}
             for g in panorama.get("gastos_proximos") or []],
+        "gastos_pagados_por_fuera": [
+            {"comercio": p["comercio"], "dia": p.get("dia")} for p in panorama.get("pagos_por_fuera") or []],
     }
 
 

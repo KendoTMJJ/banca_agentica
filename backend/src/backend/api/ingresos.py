@@ -10,18 +10,28 @@ import re
 import threading
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from backend import config
 from backend.api.dependencias import BeloDep, Flujo, FlujoDep
-from backend.api.flujo_ingreso import RespuestaIngreso, iniciar_flujo_de_ingreso
+from backend.api.flujo_ingreso import (
+    RespuestaIngreso,
+    iniciar_flujo_de_ingreso,
+    thread_id_de_ingreso,
+)
+from backend.core import conciliaciones
 from backend.core.ingresos import (
+    SIN_NOMBRE,
+    listar_ingresos,
+    obtener_ingreso,
     obtener_ingreso_por_referencia,
     registrar_ingreso,
     ultimo_ingreso_externo,
 )
+from backend.core.modelos import Ingreso
 
 log = logging.getLogger("backend.api.ingresos")
 router = APIRouter(prefix="/ingresos", tags=["ingresos"])
@@ -43,7 +53,7 @@ class ResultadoRevision(BaseModel):
 def _limpiar(texto: str | None, maximo: int = 100) -> str:
     """Viene de Belo (nombre de quien envía): se guarda como dato, en una línea y acotado."""
     limpio = re.sub(r"\s+", " ", re.sub(r"[<>`]", "", texto or "")).strip()
-    return limpio[:maximo] or "Depósito en Belo"
+    return limpio[:maximo] or SIN_NOMBRE
 
 
 def _monto(valor) -> Decimal | None:
@@ -62,6 +72,15 @@ def _desde() -> str:
     base = ultimo_ingreso_externo() or datetime.now(config.zona_horaria()).replace(
         hour=0, minute=0, second=0, microsecond=0)
     return (base - config.belo_ingresos_margen()).isoformat()
+
+
+def _sugerir_cliente(ingreso, belo) -> None:
+    """Belo no dice quién pagó: el conciliador sugiere el cliente. Si falla, la persona lo nombra igual."""
+    try:
+        from backend.agentes.conciliador import sugerir_y_guardar
+        sugerir_y_guardar(ingreso, belo)
+    except Exception as error:  # noqa: BLE001 — sin sugerencia el cobro queda para conciliar a mano
+        log.warning("No se pudo sugerir el cliente del ingreso %s (%s)", ingreso.id, type(error).__name__)
 
 
 def revisar_ingresos(belo, flujo: Flujo) -> ResultadoRevision:
@@ -84,8 +103,48 @@ def revisar_ingresos(belo, flujo: Flujo) -> ResultadoRevision:
             descripcion += f": recibido {monto}, se reparte sobre {repartible}"
         ingreso = registrar_ingreso(repartible, mov["moneda"], _limpiar(mov.get("contraparte")), descripcion,
                                     referencia_externa=mov["id"])
+        if ingreso.cliente == SIN_NOMBRE:
+            _sugerir_cliente(ingreso, belo)   # antes del flujo: el planificador ya tiene el contexto
         nuevos.append(iniciar_flujo_de_ingreso(flujo, ingreso))
     return ResultadoRevision(nuevos=nuevos, revisados=len(movimientos), ignorados=ignorados)
+
+
+class ClienteConciliado(BaseModel):
+    cliente: str | None
+    estado: str                 # "sugerida" | "confirmada"
+    confianza: str | None = None
+
+
+class IngresoVista(BaseModel):
+    """Un cobro: quién (si se sabe), cuánto, cuándo y su flujo."""
+
+    ingreso: Ingreso
+    thread_id: str               # el flujo de agentes de este cobro (GET /flujos/{thread_id})
+    desde_belo: bool             # vino de un depósito real de Belo (si no, de la demo)
+    conciliacion: ClienteConciliado | None = None   # Belo no dice quién pagó: sugerido o confirmado
+
+
+def _vista(ingreso: Ingreso) -> IngresoVista:
+    c = conciliaciones.obtener(ingreso.id)
+    return IngresoVista(ingreso=ingreso, thread_id=thread_id_de_ingreso(ingreso.id),
+                        desde_belo=ingreso.referencia_externa is not None,
+                        conciliacion=ClienteConciliado(cliente=c.cliente, estado=c.estado, confianza=c.confianza)
+                        if c else None)
+
+
+@router.get("", response_model=list[IngresoVista])
+def listar(limite: Annotated[int, Query(ge=1, le=200)] = 50):
+    """Los cobros registrados, más recientes primero."""
+    return [_vista(i) for i in listar_ingresos(limite)]
+
+
+@router.get("/{ingreso_id}", response_model=IngresoVista)
+def ver(ingreso_id: str):
+    """Un cobro. 404 si no existe."""
+    ingreso = obtener_ingreso(ingreso_id)
+    if ingreso is None:
+        raise HTTPException(status_code=404, detail="No existe ese cobro")
+    return _vista(ingreso)
 
 
 @router.post("/revisar", response_model=ResultadoRevision)

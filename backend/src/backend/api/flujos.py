@@ -15,6 +15,9 @@ from backend.api.dependencias import (
     es_flujo_no_encontrado,
     es_sin_propuesta_pendiente,
 )
+from backend.api.flujo_ingreso import thread_id_de_ingreso
+from backend.core.analisis import guardar_analisis, listar_analisis
+from backend.core.ingresos import listar_ingresos
 from backend.core.modelos import EstadoOperacion, Operacion, OperacionNoEncontrada
 from backend.core.operaciones import obtener_operacion
 
@@ -55,6 +58,40 @@ def _leer(op_id: str) -> Operacion | None:
         return obtener_operacion(op_id)
     except OperacionNoEncontrada:     # la base se reinició pero el checkpoint quedó
         return None
+
+
+class RepartoRespondido(BaseModel):
+    """Lo que la persona respondió a una propuesta de reparto (para "Ya decidiste")."""
+
+    id: str
+    fecha: str
+    thread_id: str
+    accion: Literal["aprobar", "ajustar", "rechazar"]
+    porcentaje_ahorro: str | None = None
+    mensaje: str | None = None
+    propuesta: dict[str, Any] | None = None   # la propuesta que estaba vigente al responder
+
+
+@router.get("/esperando", response_model=list[FlujoVista])
+def flujos_esperando(flujo: FlujoDep, fase: Literal["ingresos", "pagos", "reparto"] | None = None,
+                     limite: int = 20):
+    """Flujos de los últimos cobros que están en pausa (opcional: solo los de una ``fase``), el más
+    reciente primero. Para el reparto: ``?fase=reparto`` trae las propuestas sin responder."""
+    vistas = []
+    for ingreso in listar_ingresos(max(1, min(limite, 50))):
+        try:
+            vista = ver_flujo(thread_id_de_ingreso(ingreso.id), flujo)
+        except HTTPException:
+            continue      # ese cobro no tiene flujo (p. ej. la base se reinició)
+        if not vista.terminado and (fase is None or vista.fase == fase):
+            vistas.append(vista)
+    return vistas
+
+
+@router.get("/repartos-respondidos", response_model=list[RepartoRespondido])
+def repartos_respondidos(limite: int = 20):
+    """Las respuestas de la persona a las propuestas de reparto, más recientes primero."""
+    return [RepartoRespondido.model_validate(d) for d in listar_analisis("reparto_respondido", max(1, min(limite, 50)))]
 
 
 @router.get("/{thread_id}", response_model=FlujoVista)
@@ -113,6 +150,10 @@ def responder_reparto(thread_id: str, respuesta: RespuestaReparto, flujo: FlujoD
     409 si el flujo no está esperando esa respuesta; 422 si el pedido es inválido.
     """
     try:
+        vigente = ver_flujo(thread_id, flujo).reparto
+    except HTTPException:
+        vigente = None
+    try:
         flujo.responder_reparto(thread_id, respuesta.model_dump(mode="json", exclude_none=True))
     except ValidationError as error:
         detalle = "; ".join(e["msg"] for e in error.errors())
@@ -123,4 +164,9 @@ def responder_reparto(thread_id: str, respuesta: RespuestaReparto, flujo: FlujoD
         if es_sin_propuesta_pendiente(error):
             raise HTTPException(status_code=409, detail="Este flujo no está esperando una respuesta al reparto") from error
         raise
+    guardar_analisis("reparto_respondido", {
+        "thread_id": thread_id, "accion": respuesta.accion,
+        "porcentaje_ahorro": None if respuesta.porcentaje_ahorro is None else str(respuesta.porcentaje_ahorro),
+        "mensaje": respuesta.mensaje, "propuesta": vigente,
+    })
     return ver_flujo(thread_id, flujo)

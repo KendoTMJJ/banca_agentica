@@ -61,6 +61,7 @@ class Simulacion(BaseModel):
     sugerencias: list[str]
     fuente_explicacion: Literal["llm", "plantilla"]
     base: Literal["historial", "referencia"]   # de dónde salen los cobros
+    meses_de_historial: int = 0                 # cuántos meses con cobros se usaron (0 con referencia)
     id: str | None = None
     fecha: str | None = None
 
@@ -206,7 +207,8 @@ ESCENARIOS: tuple[Escenario, ...] = ("normal", "menos_ingresos", "gasto_extra", 
 def simular_mandato(reglas: Reglas, belo, llm="config") -> Simulacion:
     llm = obtener_llm("simulador") if llm == "config" else llm
     movimientos = obtener_historial(belo).movimientos
-    cobros = _cobros_base(panorama_del_mes(movimientos, reglas))
+    panorama = panorama_del_mes(movimientos, reglas)
+    cobros = _cobros_base(panorama)
     base: Literal["historial", "referencia"] = "historial"
     if not cobros:
         cobros, base = [("Cobro de referencia", INGRESO_POR_DEFECTO, 5, 0)], "referencia"
@@ -215,4 +217,5 @@ def simular_mandato(reglas: Reglas, belo, llm="config") -> Simulacion:
     escenarios = [correr_escenario(e, reglas, cobros, gastos, cotizaciones) for e in ESCENARIOS]
     explicacion, sugerencias, fuente = explicar(escenarios, llm)
     return Simulacion(escenarios=escenarios, explicacion=explicacion, sugerencias=sugerencias,
-                      fuente_explicacion=fuente, base=base)
+                      fuente_explicacion=fuente, base=base,
+                      meses_de_historial=panorama.get("meses_con_cobros", 0) if base == "historial" else 0)
