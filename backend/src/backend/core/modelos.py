@@ -284,6 +284,31 @@ class ReglasIngresos(BaseModel):
         return self
 
 
+class TipoDestino(StrEnum):
+    """A qué se puede transferir en Belo (los mismos que ``belo.cliente.TIPOS_DE_DESTINO``)."""
+
+    ALIAS = "ALIAS"
+    CBU = "CBU"
+    CVU = "CVU"
+    BELOTAG = "BELOTAG"
+    EMAIL = "EMAIL"
+
+
+class DestinoPago(BaseModel):
+    """A dónde se transfiere un gasto fijo en Belo. Lo elige la persona (desde sus contactos)."""
+
+    direccion: str = Field(min_length=1, max_length=100)
+    tipo: TipoDestino
+
+    @field_validator("direccion")
+    @classmethod
+    def _sin_espacios(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("La dirección del destino no puede estar vacía")
+        return valor
+
+
 class GastoFijo(BaseModel):
     """Un pago mensual que la persona autoriza al agente (CONTRATOS §9)."""
 
@@ -292,6 +317,8 @@ class GastoFijo(BaseModel):
     moneda: Moneda
     # 1 = lo primero si no alcanza (lo usa el planificador)
     prioridad: int = Field(default=3, ge=1, le=5)
+    # Sin destino, el agente de pagos no lo propone y el ejecutor no lo paga (avisan).
+    destino: DestinoPago | None = None
 
     @field_validator("monto")
     @classmethod
@@ -300,17 +327,22 @@ class GastoFijo(BaseModel):
 
 
 def _gastos_fijos_demo() -> list[GastoFijo]:
+    """Los de la demo, con destinos ficticios (datos 100% inventados)."""
+
+    def destino(direccion: str, tipo: TipoDestino) -> DestinoPago:
+        return DestinoPago(direccion=direccion, tipo=tipo)
+
     return [
-        GastoFijo(comercio="alquiler", monto=Decimal(
-            350000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="internet", monto=Decimal(
-            25000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="streaming_plus", monto=Decimal(
-            "9.99"), moneda=Moneda.USD, prioridad=4),
-        GastoFijo(comercio="adobe", monto=Decimal(
-            "22.99"), moneda=Moneda.USD, prioridad=2),
-        GastoFijo(comercio="gimnasio", monto=Decimal(
-            30000), moneda=Moneda.ARS, prioridad=5),
+        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS, prioridad=1,
+                  destino=destino("depto.palermo.alquiler", TipoDestino.ALIAS)),
+        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS, prioridad=1,
+                  destino=destino("fibra.hogar.internet", TipoDestino.ALIAS)),
+        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD, prioridad=4,
+                  destino=destino("cobros@streamingplus.example", TipoDestino.EMAIL)),
+        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD, prioridad=2,
+                  destino=destino("facturacion@adobe.example", TipoDestino.EMAIL)),
+        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS, prioridad=5,
+                  destino=destino("gimnasio.barrio.cuota", TipoDestino.ALIAS)),
     ]
 
 
