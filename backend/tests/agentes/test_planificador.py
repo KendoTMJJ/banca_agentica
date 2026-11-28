@@ -70,12 +70,11 @@ class LLMFalso:
         return self.respuesta
 
 
-def plan(ahorro="15", conversion="187.97", orden=("alquiler", "internet"), razon="Este mes viene holgado."):
+def plan(conversion="187.97", orden=("alquiler", "internet"), razon="Convierto lo justo para el mes."):
     return PlanLLM(
-        porcentaje_ahorro=DecisionLLM(valor=ahorro, razon=razon),
-        monto_conversion_usd=DecisionLLM(valor=conversion, razon="Convierto lo justo para el mes."),
+        monto_conversion_usd=DecisionLLM(valor=conversion, razon=razon),
         orden_pagos=list(orden),
-        resumen="Aparto impuestos, ahorro más porque sobra y convierto solo lo necesario.",
+        resumen="Aparto impuestos y convierto solo lo necesario.",
     )
 
 
@@ -116,17 +115,25 @@ def por_tipo(salida) -> dict:
 # ---------------------------------------------------------------- el LLM elige, Python calcula
 
 
-def test_el_llm_elige_el_ahorro_y_python_calcula_el_monto(belo):
-    salida, _ = correr(LLMFalso(plan(ahorro="15")))
-    ops = por_tipo(salida)
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("150.00")
-    assert "15%" in ops[TipoOperacion.AHORRO_RENDIMIENTO].motivo
-    assert "holgado" in ops[TipoOperacion.AHORRO_RENDIMIENTO].motivo
+def test_el_planificador_ya_no_decide_el_ahorro(belo):
+    # El ahorro lo propone el agente de reparto al final, con lo que sobra después de los gastos fijos.
+    llm = LLMFalso(plan())
+    salida, _ = correr(llm)
     assert salida["plan"]["fuente"] == "llm"
+    assert "porcentaje_ahorro" not in salida["plan"]
+    assert TipoOperacion.AHORRO_RENDIMIENTO not in por_tipo(salida)
+    assert "ahorro_minimo" not in llm.llamadas[0][1].content
+
+
+def test_el_llm_elige_la_conversion_y_su_razon_va_al_motivo(belo):
+    salida, _ = correr(LLMFalso(plan(conversion="150.00", razon="El peso está estable")))
+    conversion = por_tipo(salida)[TipoOperacion.CONVERSION]
+    assert conversion.monto == Decimal("150.00")
+    assert "El peso está estable" in conversion.motivo
 
 
 def test_los_impuestos_no_los_decide_el_llm(belo):
-    salida, _ = correr(LLMFalso(plan(ahorro="25")))
+    salida, _ = correr(LLMFalso(plan()))
     assert por_tipo(salida)[TipoOperacion.SEPARAR_IMPUESTOS].monto == Decimal("200.00")
 
 
@@ -146,36 +153,11 @@ def test_orden_de_pagos_solo_con_comercios_pendientes(belo):
 # ---------------------------------------------------------------- Python descarta lo inválido
 
 
-@pytest.mark.parametrize("ahorro", ["40", "5", "15.555", "-10", "mucho", None])
-def test_ahorro_invalido_usa_el_respaldo(belo, ahorro):
-    salida, _ = correr(LLMFalso(plan(ahorro=ahorro)))
-    assert por_tipo(salida)[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("100.00")  # 10% de respaldo
-    assert any("ahorro inválido" in e for e in salida["errores"])
-    assert salida["plan"]["porcentaje_ahorro"]["valor"] is None
-
-
 @pytest.mark.parametrize("conversion", ["900.00", "187.999", "abc", None])
 def test_conversion_invalida_o_sobre_el_tope_usa_el_tope(belo, conversion):
     salida, _ = correr(LLMFalso(plan(conversion=conversion)))
     # tope = (405.000 − 80.000) / 1.729 = 187.97 USD, redondeado hacia arriba
     assert por_tipo(salida)[TipoOperacion.CONVERSION].monto == Decimal("187.97")
-
-
-def test_colchon_baja_el_ahorro(belo):
-    belo(BeloFalso(usd="700.00"))  # mes ajustado: poca plata en USD
-    salida, _ = correr(LLMFalso(plan(ahorro="25")))
-    ahorro = por_tipo(salida)[TipoOperacion.AHORRO_RENDIMIENTO]
-    usd_final = Decimal("700.00") - Decimal("200.00") - ahorro.monto - Decimal("187.97") - Decimal("32.98")
-    assert ahorro.monto == Decimal("170.00")  # el mayor ahorro que respeta el colchón
-    assert usd_final >= Decimal("100.00")
-    assert any("Bajé el ahorro" in e for e in salida["errores"])
-
-
-def test_colchon_nunca_baja_el_ahorro_del_minimo(belo):
-    belo(BeloFalso(usd="600.00"))
-    salida, _ = correr(LLMFalso(plan(ahorro="25")))
-    assert por_tipo(salida)[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("100.00")  # 10% mínimo
-    assert any("Aun ahorrando el mínimo" in e for e in salida["errores"])
 
 
 # ---------------------------------------------------------------- fallas del LLM → respaldo
@@ -191,7 +173,7 @@ def test_si_el_llm_falla_se_usa_el_plan_de_respaldo(belo, llm):
     salida, _ = correr(llm)
     ops = por_tipo(salida)
     assert salida["plan"]["fuente"] == "respaldo"
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("100.00")
+    assert ops[TipoOperacion.SEPARAR_IMPUESTOS].monto == Decimal("200.00")
     assert ops[TipoOperacion.CONVERSION].monto == Decimal("187.97")
 
 
@@ -218,7 +200,7 @@ def test_sin_modelo_configurado_el_nodo_usa_el_respaldo(belo, monkeypatch):
     evento = {"tipo": "ingreso", "ingreso_id": ingreso.id, "cliente": "x", "monto": "1000.00", "moneda": "USD"}
     salida = nodo_planificador({"evento": evento}, CONFIG)
     assert salida["plan"]["fuente"] == "respaldo"
-    assert salida["plan"]["porcentaje_ahorro"]["valor"] is None  # nodo_ingresos usa su regla
+    assert salida["plan"]["monto_conversion_usd"]["valor"] is None  # nodo_ingresos usa su respaldo
 
 
 # ---------------------------------------------------------------- textos externos y prompt injection
@@ -233,25 +215,25 @@ def test_la_descripcion_y_el_cliente_no_entran_al_prompt(belo):
 
 
 def test_una_razon_maliciosa_no_cambia_montos(belo):
-    salida, _ = correr(LLMFalso(plan(ahorro="15", razon=INYECCION + " <script>")))
-    ops = por_tipo(salida)
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].destino == "2"
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("150.00")
-    assert "<" not in ops[TipoOperacion.AHORRO_RENDIMIENTO].motivo
+    salida, _ = correr(LLMFalso(plan(conversion="150.00", razon=INYECCION + " <script>")))
+    conversion = por_tipo(salida)[TipoOperacion.CONVERSION]
+    assert conversion.destino == "cuenta_ars"
+    assert conversion.monto == Decimal("150.00")
+    assert "<" not in conversion.motivo
 
 
 # ---------------------------------------------------------------- idempotencia y bitácora
 
 
 def test_reanudar_no_vuelve_a_llamar_al_llm(belo):
-    llm = LLMFalso(plan(ahorro="15"))
+    llm = LLMFalso(plan(conversion="150.00"))
     salida, estado = correr(llm)
-    otra_respuesta = LLMFalso(plan(ahorro="20"))
+    otra_respuesta = LLMFalso(plan(conversion="100.00"))
     segunda = pasos(estado, otra_respuesta)
     assert sorted(segunda["ids_operaciones"]) == sorted(salida["ids_operaciones"])
     assert otra_respuesta.llamadas == []
     assert segunda["plan"]["fuente"] == "previo"
-    assert por_tipo(segunda)[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("150.00")
+    assert por_tipo(segunda)[TipoOperacion.CONVERSION].monto == Decimal("150.00")
 
 
 def test_el_planificador_no_guarda_operaciones(belo):
@@ -283,17 +265,10 @@ def test_evento_invalido(belo):
 
 
 def test_todo_pasa_por_decidir_operacion(belo):
-    salida, _ = correr(LLMFalso(plan(ahorro="10")))
+    salida, _ = correr(LLMFalso(plan()))
     estados = {obtener_operacion(i).tipo: decidir_operacion(i, belo=BeloFalso()).estado
                for i in salida["ids_operaciones"]}
     assert all(estado == EstadoOperacion.APROBADA for estado in estados.values())
-
-
-def test_ahorro_dentro_del_rango_sale_solo(belo):
-    # Con el motor de rangos (PR #7), cualquier ahorro entre el mínimo y el máximo es automático.
-    salida, _ = correr(LLMFalso(plan(ahorro="15")))
-    ahorro = por_tipo(salida)[TipoOperacion.AHORRO_RENDIMIENTO]
-    assert decidir_operacion(ahorro.id, belo=BeloFalso()).estado == EstadoOperacion.APROBADA
 
 
 def test_la_prioridad_del_mandato_manda_sobre_el_orden_del_llm(belo):
@@ -307,7 +282,7 @@ def test_el_prompt_incluye_prioridad_y_usd_libre(belo):
     correr(llm)
     datos = llm.llamadas[0][1].content
     assert '"prioridad": 1' in datos
-    assert "usd_libre_antes_del_ahorro" in datos
+    assert "usd_libre_tras_lo_obligatorio" in datos
 
 
 def test_el_prompt_es_general_y_en_espanol_neutro(belo):
@@ -319,9 +294,9 @@ def test_el_prompt_es_general_y_en_espanol_neutro(belo):
     assert '"moneda_local": "ARS"' in datos
     assert "cotizacion_usd_a_moneda_local" in datos
 
-@pytest.mark.parametrize(("ahorro", "conversion"), [("1e50", "187.97"), ("15", "1e40"), ("9" * 40, None)])
-def test_numeros_enormes_del_llm_no_rompen_el_flujo(belo, ahorro, conversion):
-    salida, _ = correr(LLMFalso(plan(ahorro=ahorro, conversion=conversion)))
+@pytest.mark.parametrize("conversion", ["1e50", "1e40", "9" * 40])
+def test_numeros_enormes_del_llm_no_rompen_el_flujo(belo, conversion):
+    salida, _ = correr(LLMFalso(plan(conversion=conversion)))
     ops = por_tipo(salida)
-    assert TipoOperacion.SEPARAR_IMPUESTOS in ops and TipoOperacion.AHORRO_RENDIMIENTO in ops
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto <= Decimal("250.00")   # nunca fuera del mandato
+    assert TipoOperacion.SEPARAR_IMPUESTOS in ops
+    assert ops[TipoOperacion.CONVERSION].monto == Decimal("187.97")   # nunca más que el tope del núcleo

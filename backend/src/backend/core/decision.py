@@ -30,6 +30,7 @@ from backend.core.modelos import (
 from backend.core.operaciones import listar_operaciones, obtener_operacion
 from backend.core.reglas import (
     ContextoEvaluacion,
+    calcular_sobrante,
     contexto_desde_base,
     es_del_mes,
     evaluar,
@@ -171,6 +172,35 @@ def tope_conversion_actual(reglas: Reglas, saldos: list[Saldo], belo=None,
         return TopeConversion(None, tasa, cotizacion, {}, falta_cotizacion=True)
     return TopeConversion(tope_conversion(reglas, saldos, contexto, moneda_origen), tasa, cotizacion,
                           contexto.salidas_en_curso)
+
+
+class Sobrante(NamedTuple):
+    """Cuánto sobra de un ingreso ahora y con qué datos se calculó (para que el agente avise)."""
+
+    monto: Decimal | None          # en la moneda del ingreso; None si no se pudo calcular
+    moneda: Moneda | None
+    cotizacion: Cotizacion | None  # la que dio Belo (None si no hacía falta leerla)
+    motivo: str | None = None      # por qué no se pudo calcular
+
+
+def sobrante_actual(ingreso_id: str, reglas: Reglas, saldos: list[Saldo], belo=None) -> Sobrante:
+    """El sobrante de un ingreso, calculado igual que lo calcula el motor (un solo cálculo).
+
+    Sin cotización confiable se calcula con la de respaldo para poder proponer; el motor igual
+    decide con la real. Los agentes usan esto y nunca arman su propio contexto.
+    """
+    ingreso = obtener_ingreso(ingreso_id)
+    if ingreso is None:
+        return Sobrante(None, None, None, "el ingreso no está registrado")
+    cotizacion = obtener_cotizaciones(belo or obtener_belo(), reglas.moneda_local)
+    cotizaciones = cotizacion.cotizaciones if cotizacion.confiable else cotizaciones_respaldo(reglas.moneda_local)
+    try:
+        contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=True, ingreso=ingreso)
+    except ValueError:
+        return Sobrante(None, ingreso.moneda, cotizacion, "falta una cotización para sumar lo comprometido del mes")
+    monto = calcular_sobrante(reglas, saldos, contexto, ingreso)
+    motivo = None if monto is not None else "falta el saldo de la cuenta o la cotización"
+    return Sobrante(monto, ingreso.moneda, cotizacion, motivo)
 
 
 _candado_motor = threading.Lock()

@@ -10,7 +10,7 @@ Así, varias operaciones que pasan una por una no pueden romper las reglas junta
 """
 
 from datetime import datetime
-from decimal import ROUND_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,7 @@ from backend.core.modelos import (
     TipoOperacion,
     ahora,
     calcular_porcentaje,
+    cuenta_operativa,
 )
 from backend.core.operaciones import listar_operaciones
 
@@ -78,6 +79,7 @@ class ContextoEvaluacion(BaseModel):
     conversiones_en_curso: Decimal = Decimal(0)  # conversiones sin ejecutar, en moneda local
     salidas_en_curso: dict[str, Decimal] = Field(default_factory=dict)  # por cuenta: lo comprometido sin ejecutar
     pagos_automaticos_hoy: Decimal = Decimal(0)  # pagos auto del día, en la moneda del tope diario
+    convertido_del_ingreso: Decimal = Decimal(0)  # conversiones comprometidas de ESE ingreso, en su moneda
 
 
 def _decision(tipo: TipoDecision, regla: str, detalle: str) -> Decision:
@@ -273,8 +275,8 @@ def _evaluar_reglas(
             )
         return _auto("pagos.dentro_de_limites", "Comercio permitido, dentro del límite y del presupuesto")
 
-    # 5. Impuestos (porcentaje exacto) y ahorro (dentro del rango) de un ingreso registrado,
-    #    en su moneda, una sola vez.
+    # 5. Impuestos (porcentaje exacto) y ahorro (como máximo el sobrante) de un ingreso
+    #    registrado, en su moneda, una sola vez.
     if tipo in (TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO):
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
             destino, nombre = reglas.ingresos.alcancia_impuestos, "impuestos"
@@ -304,17 +306,17 @@ def _evaluar_reglas(
                 return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
             return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")
 
-        # Ahorro: el planificador elige cualquier monto entre el mínimo y el máximo del mandato.
-        minimo, maximo = reglas.ingresos.ahorro_minimo, reglas.ingresos.ahorro_maximo
-        desde = calcular_porcentaje(ingreso.monto, minimo)
-        hasta = calcular_porcentaje(ingreso.monto, maximo)
-        if not desde <= operacion.monto <= hasta:
+        # Ahorro: lo propone el agente de reparto y la persona ya lo aprobó en la app. El motor
+        # solo verifica que no use plata comprometida: como máximo, el sobrante del ingreso.
+        sobrante = calcular_sobrante(reglas, saldos, contexto, ingreso)
+        if sobrante is None:
+            return _preguntar("reparto.sin_datos", "No se pudo calcular cuánto sobra (falta el saldo o la cotización)")
+        if operacion.monto > sobrante:
             return _preguntar(
-                "ingresos.ahorro_fuera_de_rango",
-                f"Tu mandato permite ahorrar entre {desde} y {hasta} {ingreso.moneda} ({minimo}% a {maximo}%)",
+                "reparto.supera_el_sobrante",
+                f"Después de tus impuestos, gastos fijos y colchón sobran {sobrante} {ingreso.moneda}",
             )
-        elegido = (operacion.monto * Decimal(100) / ingreso.monto).quantize(Decimal("0.1"))
-        return _auto(regla, f"Ahorro de ~{elegido}% del ingreso, dentro de tu rango de {minimo}% a {maximo}%")
+        return _auto("reparto.dentro_del_sobrante", f"Dentro de lo que sobra de este ingreso ({sobrante} {ingreso.moneda})")
 
     # 6. Conversión: auto solo hasta lo necesario para los gastos fijos.
     if tipo == TipoOperacion.CONVERSION:
@@ -427,6 +429,49 @@ def calcular_conversiones_en_curso(reglas: Reglas, cotizaciones: dict[str, Decim
     return total
 
 
+def calcular_sobrante(
+    reglas: Reglas, saldos: list[Saldo], contexto: ContextoEvaluacion, ingreso: Ingreso
+) -> Decimal | None:
+    """Lo que sobra de un ingreso después de lo obligatorio: lo único que el agente de reparto
+    puede proponer ahorrar. Lo calcula el núcleo; nunca lo dicta el agente.
+
+    Es el menor de dos límites:
+    - Lo que deja el ingreso: su monto − los impuestos del mandato (siempre, aunque la persona no
+      los haya movido todavía) − lo ya convertido de él.
+    - Lo que queda libre en su cuenta: saldo − lo comprometido sin ejecutar − gastos fijos en esa
+      moneda todavía sin pagar − lo que falta convertir para los gastos en moneda local − colchón.
+
+    None si no se puede calcular (sin saldo de la cuenta o sin cotización para los gastos locales).
+    """
+    moneda = ingreso.moneda
+    cuenta = cuenta_operativa(moneda)
+    saldo = next((s.disponible for s in saldos if s.cuenta == cuenta), None)
+    if saldo is None:
+        return None
+    falta_convertir = tope_conversion(reglas, saldos, contexto, moneda) if moneda != reglas.moneda_local else Decimal(0)
+    if falta_convertir is None:
+        return None
+    gastos_misma_moneda = sum(
+        (g.monto for g in reglas.pagos.gastos_fijos
+         if g.moneda == moneda and g.comercio not in contexto.gastos_fijos_pagados),
+        Decimal(0),
+    )
+    colchon = reglas.seguridad.colchon(moneda) or Decimal(0)
+    por_saldo = saldo - contexto.salidas_en_curso.get(cuenta, Decimal(0)) - gastos_misma_moneda - falta_convertir - colchon
+    impuestos = calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_impuestos)
+    por_ingreso = ingreso.monto - impuestos - contexto.convertido_del_ingreso
+    return max(min(por_saldo, por_ingreso), Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+
+def convertido_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> Decimal:
+    """Conversiones comprometidas o ejecutadas de un ingreso (en su moneda)."""
+    return sum(
+        (op.monto for op in _operaciones_en(ESTADOS_COMPROMETIDOS)
+         if op.ingreso_id == ingreso_id and op.id != excluir_op and op.tipo == TipoOperacion.CONVERSION),
+        Decimal(0),
+    )
+
+
 def tipos_repartidos_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> set[TipoOperacion]:
     """Impuestos/ahorro ya comprometidos para un ingreso (sin contar la operación evaluada)."""
     return {
@@ -500,4 +545,5 @@ def contexto_desde_base(
         conversiones_en_curso=calcular_conversiones_en_curso(reglas, totales),
         salidas_en_curso=calcular_salidas_en_curso(),
         pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, totales, referencia),
+        convertido_del_ingreso=convertido_del_ingreso(ingreso.id, operacion_id) if ingreso else Decimal(0),
     )

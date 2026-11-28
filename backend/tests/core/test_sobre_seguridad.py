@@ -1,4 +1,7 @@
-"""Mandato con rangos y sobre de seguridad: margen para el planificador, límites infranqueables."""
+"""Mandato y sobre de seguridad: margen para los agentes, límites infranqueables.
+
+El ahorro ya no es un rango del mandato: el agente de reparto propone repartir lo que sobra y el
+motor verifica que no supere el sobrante (ver test_reglas.py)."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -43,7 +46,11 @@ def op(**cambios) -> Operacion:
 
 
 def ahorro(monto) -> Operacion:
-    return op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(monto), destino="2")
+    return op(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal(monto), destino="2")
+
+
+def impuestos(monto="200") -> Operacion:
+    return op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(monto), destino="1")
 
 
 def decidir(operacion, reglas=REGLAS_LIBRERIA, saldos=SALDOS, **contexto):
@@ -56,16 +63,19 @@ def decidir(operacion, reglas=REGLAS_LIBRERIA, saldos=SALDOS, **contexto):
 
 def test_valores_por_defecto_del_mandato():
     r = Reglas()
-    assert (r.ingresos.ahorro_minimo, r.ingresos.ahorro_maximo, r.ingresos.porcentaje_ahorro) == (10, 25, 10)
+    assert r.ingresos.porcentaje_impuestos == Decimal(20)
+    assert not hasattr(r.ingresos, "porcentaje_ahorro")   # el ahorro lo propone el agente de reparto
     assert r.seguridad.colchon("USD") == Decimal(100)
     assert r.seguridad.colchon("ARS") is None
     assert r.seguridad.tope_diario_automatico.monto == Decimal(300)
     assert r.pagos.gasto_fijo("alquiler").prioridad == 1
 
 
-def test_reglas_del_formato_anterior_conservan_su_comportamiento():
-    viejas = Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "20", "porcentaje_ahorro": "15"}})
-    assert viejas.ingresos.ahorro_minimo == viejas.ingresos.ahorro_maximo == Decimal(15)
+def test_reglas_con_el_ahorro_viejo_cargan_sin_el():
+    viejas = Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "15", "porcentaje_ahorro": "15",
+                                                 "ahorro_minimo": "10", "ahorro_maximo": "25"}})
+    assert viejas.ingresos.porcentaje_impuestos == Decimal(15)
+    assert "porcentaje_ahorro" not in viejas.model_dump()["ingresos"]
 
 
 def test_reglas_guardadas_sin_seguridad_cargan_con_valores_por_defecto():
@@ -76,15 +86,11 @@ def test_reglas_guardadas_sin_seguridad_cargan_con_valores_por_defecto():
         con.execute("INSERT INTO reglas (id, datos_json) VALUES (1, ?)", (json.dumps(datos),))
     cargadas = obtener_reglas()
     assert cargadas.seguridad.colchon("USD") == Decimal(100)
-    assert cargadas.ingresos.ahorro_maximo == Decimal(10)
+    assert cargadas.ingresos.alcancia_ahorro == "2"
 
 
-@pytest.mark.parametrize("ingresos", [
-    {"ahorro_minimo": "20", "ahorro_maximo": "10", "porcentaje_ahorro": "15"},   # mínimo > máximo
-    {"ahorro_minimo": "10", "ahorro_maximo": "20", "porcentaje_ahorro": "25"},   # respaldo fuera del rango
-    {"porcentaje_impuestos": "80", "ahorro_maximo": "25"},                       # impuestos + máximo > 100
-])
-def test_rangos_incoherentes_se_rechazan(ingresos):
+@pytest.mark.parametrize("ingresos", [{"porcentaje_impuestos": "-1"}, {"porcentaje_impuestos": "101"}])
+def test_impuestos_fuera_de_0_a_100_se_rechazan(ingresos):
     with pytest.raises(ValueError):
         Reglas.model_validate({"ingresos": ingresos})
 
@@ -102,19 +108,22 @@ def test_prioridad_entre_1_y_5(prioridad):
             {"comercio": "internet", "monto": "10", "moneda": "USD", "prioridad": prioridad}]}})
 
 
-# ---------------------------------------------------------------- ahorro dentro del rango
+# ---------------------------------------------------------------- ahorro: como máximo el sobrante
+
+# Ingreso 1.000 − impuestos 200 = 800. Cuenta: 1.150 − gastos en USD 32,98 − colchón 100 = 1.017,02.
+# Los gastos en ARS (405.000) ya los cubren los 500.000 ARS. Sobrante = 800.
 
 
-@pytest.mark.parametrize("monto", ["100.00", "150.00", "187.50", "250.00"])
-def test_ahorro_dentro_del_rango_es_auto(monto):
+@pytest.mark.parametrize("monto", ["0.01", "350.00", "800.00"])
+def test_ahorro_dentro_del_sobrante_es_auto(monto):
     d = decidir(ahorro(monto))
-    assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "ingresos.porcentaje_ahorro")
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "reparto.dentro_del_sobrante")
 
 
-@pytest.mark.parametrize("monto", ["99.99", "250.01", "400.00"])
-def test_ahorro_fuera_del_rango_pide_aprobacion(monto):
+@pytest.mark.parametrize("monto", ["800.01", "1000.00"])
+def test_ahorro_que_supera_el_sobrante_pide_aprobacion(monto):
     d = decidir(ahorro(monto))
-    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "ingresos.ahorro_fuera_de_rango")
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "reparto.supera_el_sobrante")
 
 
 def test_impuestos_siguen_siendo_exactos():
@@ -127,13 +136,13 @@ def test_impuestos_siguen_siendo_exactos():
 
 def test_colchon_frena_lo_que_dejaria_la_cuenta_bajo_el_minimo():
     # 1.150 − 900 en curso − 200 = 50 < 100
-    d = decidir(ahorro(200), salidas_en_curso={"cuenta_usd": Decimal(900)})
+    d = decidir(impuestos(), salidas_en_curso={"cuenta_usd": Decimal(900)})
     assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "seguridad.colchon")
 
 
 def test_colchon_justo_en_el_minimo_pasa():
     # 1.150 − 850 − 200 = 100 = mínimo
-    assert decidir(ahorro(200), salidas_en_curso={"cuenta_usd": Decimal(850)}).decision == TipoDecision.AUTO
+    assert decidir(impuestos(), salidas_en_curso={"cuenta_usd": Decimal(850)}).decision == TipoDecision.AUTO
 
 
 def test_colchon_no_aplica_a_monedas_sin_minimo():
@@ -212,29 +221,30 @@ def test_pagos_de_otro_dia_no_cuentan(crear_operacion):
     assert calcular_pagos_automaticos_hoy(obtener_reglas(), COTIZACIONES, referencia=manana) == 0
 
 
-def test_colchon_cuenta_lo_aprobado_que_aun_no_se_ejecuto(crear_operacion):
+def test_el_sobrante_cuenta_lo_aprobado_que_aun_no_se_ejecuto(crear_operacion):
     ingreso = registrar_ingreso("1000", "USD", "Estudio Norte")
-    belo = Belo(usd="400.00")
-    impuestos = crear_operacion(ingreso_id=ingreso.id)  # 200 → quedan 200
-    assert decidir_operacion(impuestos.id, belo=belo).estado == EstadoOperacion.APROBADA
-    ahorro_op = crear_operacion(tipo="ahorro_rendimiento", monto=Decimal(150), destino="2",
-                                ingreso_id=ingreso.id)  # 400 − 200 − 150 = 50 < 100
+    belo = Belo(usd="400.00", ars="500000.00")
+    impuestos_op = crear_operacion(ingreso_id=ingreso.id)  # 200 → quedan 200
+    assert decidir_operacion(impuestos_op.id, belo=belo).estado == EstadoOperacion.APROBADA
+    # 400 − 200 en curso − 32,98 de gastos en USD − 100 de colchón = 67,02 de sobrante
+    ahorro_op = crear_operacion(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal(150), destino="2",
+                                ingreso_id=ingreso.id)
     final = decidir_operacion(ahorro_op.id, belo=belo)
-    assert (final.estado, final.regla_aplicada) == (EstadoOperacion.REQUIERE_APROBACION, "seguridad.colchon")
+    assert (final.estado, final.regla_aplicada) == (EstadoOperacion.REQUIERE_APROBACION, "reparto.supera_el_sobrante")
 
 
 def test_escenario_de_la_demo_deja_margen_al_planificador(crear_operacion):
-    """Ingreso de 1.000 USD con cotización real: el plan sale solo, salvo el alquiler."""
+    """Ingreso de 1.000 USD con cotización real: el plan sale solo, salvo el alquiler; al final,
+    el reparto del sobrante sale solo hasta lo que sobró."""
     ingreso = registrar_ingreso("1000", "USD", "Estudio Norte")
     belo = Belo()  # 1.150 USD y 80.000 ARS tras el ingreso; 1.729 ARS/USD
     plan = [
         {"tipo": "separar_impuestos", "monto": Decimal(200), "destino": "1"},
-        {"tipo": "ahorro_rendimiento", "monto": Decimal(180), "destino": "2"},  # 18%
         {"tipo": "conversion", "monto": Decimal("187.97"), "moneda_destino": "ARS", "destino": "cuenta_ars"},
     ]
     decisiones = [decidir_operacion(crear_operacion(ingreso_id=ingreso.id, **p).id, belo=belo).regla_aplicada
                   for p in plan]
-    assert decisiones == ["ingresos.porcentaje_impuestos", "ingresos.porcentaje_ahorro", "conversion.gastos_fijos"]
+    assert decisiones == ["ingresos.porcentaje_impuestos", "conversion.gastos_fijos"]
 
     pagos = {"streaming_plus": ("9.99", "USD"), "adobe": ("22.99", "USD"),
              "internet": ("25000", "ARS"), "gimnasio": ("30000", "ARS"), "alquiler": ("350000", "ARS")}
@@ -246,6 +256,12 @@ def test_escenario_de_la_demo_deja_margen_al_planificador(crear_operacion):
         resultados[comercio] = decidir_operacion(p.id, belo=Belo(ars="405000.00")).estado
     assert resultados.pop("alquiler") == EstadoOperacion.REQUIERE_APROBACION
     assert set(resultados.values()) == {EstadoOperacion.APROBADA}
+
+    # Reparto: 1.000 − 200 − 187,97 = 612,03 de este ingreso (la cuenta deja más margen). Un ahorro
+    # por ingreso (clave de idempotencia): se prueba el límite exacto; pasarse lo cubre test_reglas.
+    ahorro_op = crear_operacion(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal("612.03"),
+                                destino="2", ingreso_id=ingreso.id)
+    assert decidir_operacion(ahorro_op.id, belo=belo).regla_aplicada == "reparto.dentro_del_sobrante"
 
 
 # ---------------------------------------------------------------- auditoría: cuentas protegidas y saldo comprometido

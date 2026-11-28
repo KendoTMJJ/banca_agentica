@@ -7,6 +7,7 @@ from backend.core.modelos import Ingreso, Operacion, Reglas, Saldo, TipoDecision
 from backend.core.reglas import (
     ContextoEvaluacion,
     _mismo_mes,
+    calcular_sobrante,
     evaluar,
     guardar_reglas,
     obtener_reglas,
@@ -142,9 +143,44 @@ def test_5_impuestos_sin_ingreso_base_pregunta():
     assert d.decision == TipoDecision.REQUIERE_APROBACION
 
 
-def test_5_ahorro_exacto_al_destino_correcto_es_auto():
-    d = decidir(op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(100), destino="2"))
-    assert d.decision == TipoDecision.AUTO
+def test_5_ahorro_dentro_del_sobrante_al_destino_correcto_es_auto():
+    d = decidir(op(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal(100), destino="2"))
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "reparto.dentro_del_sobrante")
+
+
+# Sobrante con SALDOS (1.150 USD, 500.000 ARS) y un ingreso de 1.000: 1.000 − 200 de impuestos = 800.
+# La cuenta deja 1.150 − 32,98 (gastos en USD) − 100 (colchón) = 1.017,02: manda el ingreso.
+def test_sobrante_es_lo_que_deja_el_ingreso_tras_impuestos():
+    assert calcular_sobrante(Reglas(), SALDOS, CONTEXTO, INGRESO) == Decimal("800.00")
+
+
+def test_sobrante_descuenta_lo_ya_convertido_del_ingreso():
+    contexto = ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=INGRESO, convertido_del_ingreso=Decimal(300))
+    assert calcular_sobrante(Reglas(), SALDOS, contexto, INGRESO) == Decimal("500.00")
+
+
+def test_sobrante_reserva_lo_que_falta_convertir_para_los_gastos_en_pesos():
+    # Con 80.000 ARS faltan 325.000 ARS = 282,6087 USD: 1.150 − 32,98 − 282,61 − 100 = 734,41
+    assert calcular_sobrante(Reglas(), SALDOS_DEMO, CONTEXTO, INGRESO) == Decimal("734.41")
+
+
+def test_sobrante_descuenta_lo_comprometido_y_nunca_es_negativo():
+    contexto = ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=INGRESO,
+                                  salidas_en_curso={"cuenta_usd": Decimal(1100)})
+    assert calcular_sobrante(Reglas(), SALDOS, contexto, INGRESO) == Decimal(0)
+
+
+def test_sobrante_sin_cotizacion_para_los_gastos_en_pesos_no_se_calcula():
+    contexto = ContextoEvaluacion(cotizaciones={}, ingreso=INGRESO)
+    assert calcular_sobrante(Reglas(), SALDOS_DEMO, contexto, INGRESO) is None
+    d = decidir(op(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal(1), destino="2"),
+                contexto=contexto, saldos=SALDOS_DEMO)
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "reparto.sin_datos")
+
+
+def test_ahorro_que_supera_el_sobrante_pregunta():
+    d = decidir(op(agente="reparto", tipo="ahorro_rendimiento", monto=Decimal("800.01"), destino="2"))
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.REQUIERE_APROBACION, "reparto.supera_el_sobrante")
 
 
 @pytest.mark.parametrize(("tipo", "monto", "destino"), [
@@ -219,9 +255,10 @@ def test_7_congelar_tarjeta_es_auto():
     assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "riesgo.congelar_tarjeta")
 
 
-def test_reglas_rechazan_impuestos_mas_ahorro_sobre_100():
-    with pytest.raises(ValueError):
-        Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "80", "porcentaje_ahorro": "80"}})
+def test_reglas_ignoran_el_porcentaje_de_ahorro_viejo():
+    reglas = Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "80", "porcentaje_ahorro": "80"}})
+    assert reglas.ingresos.porcentaje_impuestos == Decimal(80)
+    assert not hasattr(reglas.ingresos, "porcentaje_ahorro")
 
 
 def test_reglas_rechazan_gasto_fijo_de_comercio_no_permitido():
@@ -344,9 +381,9 @@ def test_calcular_porcentaje_redondea_igual_para_motor_y_agente(monto, porcentaj
 
 def test_el_motor_usa_el_mismo_calculo_que_el_agente():
     ingreso = Ingreso(monto="1000.05", moneda="USD", cliente="x")
-    reglas = Reglas.model_validate({"ingresos": {"porcentaje_ahorro": "15"}})
-    propuesta = op(agente="ingresos", tipo="ahorro_rendimiento", destino="2",
-                   monto=calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_ahorro))
+    reglas = Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "15"}})
+    propuesta = op(agente="ingresos", tipo="separar_impuestos", destino="1",
+                   monto=calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_impuestos))
     d = decidir(propuesta, contexto=ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=ingreso), reglas=reglas)
     assert d.decision == TipoDecision.AUTO
 

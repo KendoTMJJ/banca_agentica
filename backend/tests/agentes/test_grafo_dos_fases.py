@@ -1,6 +1,7 @@
 """El grafo con Belo en dos fases (simulador real y ejecutor nuevo).
 
 - ``esperando_persona`` (mover impuestos y ahorro a su alcancía) NO frena el flujo.
+- Al final, el reparto del sobrante espera a que la persona apruebe, ajuste o rechace.
 - ``esperando_confirmacion`` de la conversión SÍ frena los pagos: sin pesos, el alquiler
   quedaría bloqueado por saldo.
 """
@@ -17,6 +18,7 @@ from backend.agentes.grafo import (
     estado_flujo,
     iniciar_flujo,
     reanudar_flujo,
+    responder_reparto,
 )
 from backend.belo import simulado
 from backend.belo.cotizaciones import fuente_cotizaciones
@@ -69,7 +71,7 @@ def test_los_pagos_esperan_la_conversion_pero_no_las_alcancias(belo, grafo):
 
     ingresos = por_tipo(Agente.INGRESOS)
     assert ingresos[TipoOperacion.SEPARAR_IMPUESTOS].estado == E.ESPERANDO_PERSONA
-    assert ingresos[TipoOperacion.AHORRO_RENDIMIENTO].estado == E.ESPERANDO_PERSONA
+    assert TipoOperacion.AHORRO_RENDIMIENTO not in ingresos   # el ahorro llega al final, con el reparto
     conversion = ingresos[TipoOperacion.CONVERSION]
     assert conversion.estado == E.ESPERANDO_CONFIRMACION
     assert por_tipo(Agente.PAGOS) == {}                       # sin pesos todavía: no se decide ningún pago
@@ -90,13 +92,17 @@ def test_los_pagos_esperan_la_conversion_pero_no_las_alcancias(belo, grafo):
 
 
 def test_el_flujo_termina_si_solo_quedan_alcancias_por_mover(belo, grafo):
-    # Sin gastos fijos: no hay conversión ni pagos; solo impuestos y ahorro, que esperan a la persona.
+    # Sin gastos fijos: no hay conversión ni pagos. Sobran 1.000 − 200 de impuestos = 800, el
+    # reparto propone guardarlos (respaldo, sin IA) y la persona aprueba. Impuestos y ahorro
+    # esperan a que ella los mueva a sus alcancías, y eso no frena el flujo.
     guardar_reglas(Reglas(pagos=ReglasPagos(comercios_permitidos=[], gastos_fijos=[])))
     hilo = iniciar_flujo(llega_un_ingreso(belo), grafo)
+    assert estado_flujo(hilo, grafo)["esperando"][0]["fase"] == "reparto"
+    responder_reparto(hilo, {"accion": "aprobar"}, grafo)
 
     ops = listar_operaciones(limite=1000)
     assert {op.tipo for op in ops} == {TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO}
     assert {op.estado for op in ops} == {E.ESPERANDO_PERSONA}
     assert estado_flujo(hilo, grafo)["terminado"]
     assert {op.resultado["instruccion"]["alcancia_id"] for op in ops} == {"1", "2"}
-    assert sum(Decimal(op.resultado["instruccion"]["monto"]) for op in ops) == Decimal("300.00")
+    assert sum(Decimal(op.resultado["instruccion"]["monto"]) for op in ops) == Decimal("1000.00")

@@ -303,7 +303,7 @@ def test_cotizacion_sigue_la_moneda_del_mandato(entorno):
 def test_reglas_ver_y_cambiar(entorno):
     cliente, _, _ = entorno
     reglas = cliente.get("/reglas").json()
-    assert reglas["ingresos"]["ahorro_maximo"] == "25"
+    assert "ahorro_maximo" not in reglas["ingresos"]   # el ahorro lo propone el agente de reparto
     reglas["ingresos"]["porcentaje_impuestos"] = "15"
     assert cliente.put("/reglas", json=reglas).status_code == 200
     assert cliente.get("/reglas").json()["ingresos"]["porcentaje_impuestos"] == "15"
@@ -311,7 +311,7 @@ def test_reglas_ver_y_cambiar(entorno):
 
 @pytest.mark.parametrize("cambio", [
     {"moneda_local": "COP"},                                                  # gastos en ARS con mandato en COP
-    {"ingresos": {"ahorro_minimo": "30", "ahorro_maximo": "20", "porcentaje_ahorro": "25"}},
+    {"ingresos": {"porcentaje_impuestos": "120"}},
     {"seguridad": {"saldo_minimo": [{"monto": "-5", "moneda": "USD"}]}},
 ])
 def test_reglas_incoherentes_dan_422_y_no_se_guardan(entorno, cambio):

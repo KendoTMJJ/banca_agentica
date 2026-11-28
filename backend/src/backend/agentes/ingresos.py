@@ -6,17 +6,18 @@ moneda del ingreso (``cuenta_de_ingreso``: USD → ``cuenta_usd``; las monedas a
 
 1. ``separar_impuestos``: el porcentaje del mandato, a la alcancía de impuestos del mandato
    (``reglas.ingresos.alcancia_impuestos``). Nunca lo elige el plan.
-2. ``ahorro_rendimiento``: el porcentaje que eligió el planificador (si es válido) o el del
-   mandato, a la alcancía de ahorro (``reglas.ingresos.alcancia_ahorro``).
-3. ``conversion`` a moneda local: lo que eligió el planificador, como máximo lo que falta
+2. ``conversion`` a moneda local: lo que eligió el planificador, como máximo lo que falta
    para los gastos fijos del mes (sin bajar del colchón de la cuenta de origen); sin plan, todo eso.
 
-Impuestos y ahorro no mueven plata por sí solos: Belo no permite mover dinero a una alcancía por
+El ahorro ya no sale de aquí: después de los gastos fijos, el agente de reparto propone qué hacer
+con lo que sobra y la persona lo aprueba (``agentes/reparto.py``).
+
+Los impuestos no mueven plata por sí solos: Belo no permite mover dinero a una alcancía por
 API, así que el ejecutor le deja a la persona la instrucción de hacerlo. Mientras tanto, esa plata
 cuenta como comprometida y ningún pago la usa.
 
-El orden importa: primero se aparta lo intocable (impuestos y ahorro) y después se
-convierte, con lo que queda del ingreso.
+El orden importa: primero se aparta lo intocable (impuestos) y después se convierte, con lo
+que queda del ingreso.
 
 Plan y respaldo: el planificador (con LLM) puede dejar un ``PlanIngreso`` en ``estado["plan"]``.
 Este agente valida cada elección contra el mandato y calcula los montos en Python; si no hay
@@ -42,7 +43,6 @@ from backend.core.decision import (
     tope_conversion_actual,
 )
 from backend.core.modelos import (
-    TIPOS_POR_INGRESO,
     Agente,
     ClaveReutilizada,
     Moneda,
@@ -65,6 +65,8 @@ MONEDAS_DE_INGRESO = frozenset({Moneda.USD})
 # Compatibilidad: la cuenta de un ingreso en USD. Usar ``cuenta_de_ingreso(moneda)``.
 CUENTA_INGRESOS = "cuenta_usd"
 TIPO_EVENTO_AVISO = "aviso"
+# Lo que propone este agente por cada ingreso (el ahorro lo propone el agente de reparto).
+TIPOS_DE_ESTE_AGENTE = frozenset({TipoOperacion.SEPARAR_IMPUESTOS.value, TipoOperacion.CONVERSION.value})
 
 
 def cuenta_de_ingreso(moneda: Moneda) -> str | None:
@@ -164,27 +166,6 @@ def _con_punto(texto: str) -> str:
     return texto if texto.endswith((".", "!", "?")) else f"{texto}."
 
 
-def _elegir_ahorro(reglas: Reglas, decision: DecisionPlan, avisos: list[str]) -> tuple[Decimal, str | None]:
-    """(porcentaje, razón del plan o None si es el respaldo).
-
-    Vale cualquier porcentaje entre ``ahorro_minimo`` y ``ahorro_maximo``: es lo que el motor
-    aprueba solo. ``Reglas`` ya garantiza que impuestos + máximo no pasen del 100%.
-    """
-    respaldo = reglas.ingresos.porcentaje_ahorro
-    valor = decision.valor
-    if valor is None:
-        return respaldo, None
-    minimo, maximo = reglas.ingresos.ahorro_minimo, reglas.ingresos.ahorro_maximo
-    if not minimo <= valor <= maximo:
-        avisos.append(
-            f"El plan propuso ahorrar el {_texto_porcentaje(valor)}%, fuera de lo que permite tu mandato "
-            f"(entre {_texto_porcentaje(minimo)}% y {_texto_porcentaje(maximo)}%): "
-            f"uso tu regla del {_texto_porcentaje(respaldo)}%."
-        )
-        return respaldo, None
-    return valor, decision.razon or None
-
-
 def _elegir_conversion(
     decision: DecisionPlan, limite: Decimal, avisos: list[str], moneda: Moneda = Moneda.USD
 ) -> tuple[Decimal, str | None]:
@@ -259,24 +240,9 @@ def proponer_operaciones_ingreso(
             "según tu regla.",
         )
 
-    # 2. Ahorro con rendimiento: el planificador elige el porcentaje; el monto se calcula aquí.
-    porcentaje, razon = _elegir_ahorro(reglas, plan.porcentaje_ahorro, avisos)
-    ahorro = calcular_porcentaje(base, porcentaje)
-    if ahorro > 0:
-        texto = (
-            f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} {moneda} "
-            "para tu ahorro con rendimiento"
-        )
-        proponer(
-            TipoOperacion.AHORRO_RENDIMIENTO,
-            ahorro,
-            reglas.ingresos.alcancia_ahorro,
-            f"{texto}: {_con_punto(razon)}" if razon else f"{texto}, según tu regla.",
-        )
-
     apartado = sum((op.monto for op in operaciones), Decimal(0))
 
-    # 3. Conversión para los gastos fijos en moneda local.
+    # 2. Conversión para los gastos fijos en moneda local.
     local = reglas.moneda_local
     # La cuenta de la convención (cuenta_<moneda>), que es de donde salen los pagos.
     cuenta_local = next((s for s in saldos if s.cuenta == cuenta_operativa(local)), None)
@@ -406,7 +372,8 @@ def _guardar(operaciones: list[Operacion], ingreso_id: str, avisos: list[str]) -
                 avisos.append(f"Ya había una propuesta de {op.tipo.value} para este ingreso; se mantiene la original.")
                 guardadas.append(existente)
     propuestos = {op.tipo for op in operaciones}
-    for tipo in sorted(TIPOS_POR_INGRESO - propuestos):
+    # Solo los tipos de este agente: el ahorro del ingreso lo crea el agente de reparto.
+    for tipo in sorted(TIPOS_DE_ESTE_AGENTE - propuestos):
         previa = obtener_por_clave(clave_de_intencion(tipo, "", ingreso_id))
         if previa is not None:
             guardadas.append(previa)

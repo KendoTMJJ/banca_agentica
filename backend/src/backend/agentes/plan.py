@@ -2,12 +2,11 @@
 
 El planificador (con LLM) solo elige; nunca calcula montos de dinero:
 
-- ``porcentaje_ahorro``: cuánto ahorrar, dentro del rango del mandato.
 - ``monto_conversion_usd``: cuánto convertir, como máximo el tope del núcleo.
 
-El agente de ingresos valida cada elección contra el mandato, calcula los montos con
-``calcular_porcentaje`` y, si una elección no sirve, usa el plan de respaldo. Los impuestos
-no forman parte del plan: siempre salen del mandato.
+El agente de ingresos valida la elección contra el mandato y, si no sirve, usa el plan de
+respaldo. Los impuestos no forman parte del plan: siempre salen del mandato. El ahorro tampoco:
+lo propone el agente de reparto con lo que sobra después de los gastos fijos (``agentes/reparto.py``).
 
 ``PlanIngreso`` ignora los campos que no conoce, así que el plan completo del planificador
 (con ``orden_pagos``, ``resumen``…) se puede validar directamente con él.
@@ -62,5 +61,4 @@ class DecisionPlan(BaseModel):
 
 
 class PlanIngreso(BaseModel):
-    porcentaje_ahorro: DecisionPlan = Field(default_factory=DecisionPlan)
     monto_conversion_usd: DecisionPlan = Field(default_factory=DecisionPlan)

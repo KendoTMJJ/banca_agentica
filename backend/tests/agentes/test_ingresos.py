@@ -165,13 +165,13 @@ def saldos_puros() -> list[Saldo]:
 # ---------------------------------------------------------------- historia de la demo
 
 
-def test_ingreso_de_1000_usd_propone_impuestos_ahorro_y_conversion_en_orden(belo):
+def test_ingreso_de_1000_usd_propone_impuestos_y_conversion_en_orden(belo):
     ingreso = registrar()
     salida = correr(ingreso)
 
+    # El ahorro ya no sale de aquí: lo propone el agente de reparto con lo que sobra.
     assert [(op.tipo, op.monto, op.destino) for op in operaciones(salida)] == [
         (TipoOperacion.SEPARAR_IMPUESTOS, Decimal("200.00"), "1"),
-        (TipoOperacion.AHORRO_RENDIMIENTO, Decimal("100.00"), "2"),
         # gastos en ARS 405.000 − 80.000 en cuenta = 325.000 / 1.150 = 282,6087 → 282,61
         (TipoOperacion.CONVERSION, Decimal("282.61"), "cuenta_ars"),
     ]
@@ -180,50 +180,68 @@ def test_ingreso_de_1000_usd_propone_impuestos_ahorro_y_conversion_en_orden(belo
         assert op.estado == EstadoOperacion.PROPUESTA
         assert (op.origen, op.moneda, op.thread_id) == ("cuenta_usd", "USD", HILO)
         assert op.ingreso_id == ingreso.id
-    assert operaciones(salida)[2].moneda_destino == "ARS"
+    assert operaciones(salida)[1].moneda_destino == "ARS"
     assert salida["errores"] == []
 
 
-def test_el_nucleo_aprueba_las_tres_sin_pedir_nada(belo):
+def test_el_nucleo_aprueba_las_dos_sin_pedir_nada(belo):
     salida = correr(registrar())
     assert decidir_todas(salida) == [
         (EstadoOperacion.APROBADA, "ingresos.porcentaje_impuestos"),
-        (EstadoOperacion.APROBADA, "ingresos.porcentaje_ahorro"),
         (EstadoOperacion.APROBADA, "conversion.gastos_fijos"),
     ]
+
+
+def test_nunca_propone_ahorro_ni_recoge_el_del_agente_de_reparto(belo):
+    ingreso = registrar()
+    primera = correr(ingreso)
+    # El agente de reparto aparta el ahorro de este ingreso al final del flujo.
+    guardar_operacion(Operacion(
+        thread_id=HILO, agente="reparto", tipo="ahorro_rendimiento", monto=Decimal(100), moneda="USD",
+        origen="cuenta_usd", destino="2", motivo="ahorro aprobado", ingreso_id=ingreso.id,
+    ))
+    segunda = correr(ingreso)
+    assert segunda["ids_operaciones"] == primera["ids_operaciones"]
+    assert TipoOperacion.AHORRO_RENDIMIENTO not in tipos(segunda)
+
+
+def test_un_plan_con_el_ahorro_viejo_no_propone_ahorro(belo):
+    salida = correr(registrar(), plan={"porcentaje_ahorro": {"valor": "15", "razon": "ahorra"}})
+    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.CONVERSION]
 
 
 # ---------------------------------------------------------------- montos desde las reglas
 
 
 def test_los_porcentajes_salen_de_las_reglas_guardadas(belo):
-    guardar_reglas(Reglas(ingresos=ReglasIngresos(porcentaje_impuestos=Decimal(30), porcentaje_ahorro=Decimal(5))))
+    guardar_reglas(Reglas(ingresos=ReglasIngresos(porcentaje_impuestos=Decimal(30))))
     salida = correr(registrar())
-    assert montos(salida) == [Decimal("300.00"), Decimal("50.00"), Decimal("282.61")]
+    assert montos(salida) == [Decimal("300.00"), Decimal("282.61")]
     assert todas_aprobadas(salida)
 
 
 def test_el_redondeo_de_medio_centavo_coincide_con_el_motor(belo):
-    # 10% de 1.000,05 = 100,005: el núcleo redondea mitad hacia arriba → 100,01.
-    # Con el redondeo bancario (100,00) el motor pediría aprobación sin motivo.
+    # 15% de 1.000,05 = 150,0075: el núcleo redondea mitad hacia arriba → 150,01.
+    # Con el redondeo bancario (150,00) el motor pediría aprobación sin motivo.
+    guardar_reglas(Reglas(ingresos=ReglasIngresos(porcentaje_impuestos=Decimal(15))))
     cliente = belo(BeloFalso(usd="1150.05"))
     salida = correr(registrar("1000.05"))
-    assert montos(salida)[:2] == [Decimal("200.01"), Decimal("100.01")]
+    assert montos(salida)[0] == Decimal("150.01")
     assert todas_aprobadas(salida, cliente)
 
 
 def test_el_redondeo_coincide_con_el_motor(belo):
-    # 20% de 333,33 = 66,666 → 66,67 ; 10% = 33,333 → 33,33 ; quedan 233,33 para convertir
+    # 20% de 333,33 = 66,666 → 66,67 ; quedan 266,66 para convertir
     cliente = belo(BeloFalso(usd="483.33"))
     salida = correr(registrar("333.33"))
-    assert montos(salida) == [Decimal("66.67"), Decimal("33.33"), Decimal("233.33")]
+    assert montos(salida) == [Decimal("66.67"), Decimal("266.66")]
     assert todas_aprobadas(salida, cliente)
 
 
 def test_porcentaje_cero_no_propone_esa_operacion():
     reglas = Reglas(ingresos=ReglasIngresos(porcentaje_impuestos=Decimal(0)))
     propuesta = proponer_operaciones_ingreso(evento_puro(), reglas, saldos_puros(), HILO, Decimal("282.61"), Decimal(1150))
-    assert [op.tipo for op in propuesta.operaciones] == [TipoOperacion.AHORRO_RENDIMIENTO, TipoOperacion.CONVERSION]
+    assert [op.tipo for op in propuesta.operaciones] == [TipoOperacion.CONVERSION]
 
 
 # ---------------------------------------------------------------- conversión
@@ -232,25 +250,25 @@ def test_porcentaje_cero_no_propone_esa_operacion():
 def test_sin_conversion_si_ya_alcanzan_los_pesos(belo):
     belo(BeloFalso(ars="500000.00"))
     salida = correr(registrar())
-    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO]
+    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS]
     assert salida["errores"] == []  # no es un problema: simplemente no hace falta
 
 
 def test_la_conversion_nunca_usa_mas_de_lo_que_deja_el_ingreso(belo):
-    # 100 USD: 20 impuestos + 10 ahorro → quedan 70, aunque los gastos fijos pidan 282,61
+    # 100 USD: 20 de impuestos → quedan 80, aunque los gastos fijos pidan 282,61
     cliente = belo(BeloFalso(usd="5000.00"))
     salida = correr(registrar("100.00"))
-    conversion = operaciones(salida)[2]
-    assert conversion.monto == Decimal("70.00")
+    conversion = operaciones(salida)[1]
+    assert conversion.monto == Decimal("80.00")
     assert "282.61" in conversion.motivo
     assert todas_aprobadas(salida, cliente)
 
 
 def test_la_conversion_respeta_el_colchon_de_la_cuenta_usd(belo):
-    # 600 − 300 apartados − 100 de colchón = 200, aunque los gastos fijos pidan 282,61.
-    cliente = belo(BeloFalso(usd="600.00"))
+    # 500 − 200 de impuestos − 100 de colchón = 200, aunque los gastos fijos pidan 282,61.
+    cliente = belo(BeloFalso(usd="500.00"))
     salida = correr(registrar())
-    conversion = operaciones(salida)[2]
+    conversion = operaciones(salida)[1]
     assert conversion.monto == Decimal("200.00")
     assert "no baja de tu mínimo de 100.00 USD" in conversion.motivo
     assert "282.61" in conversion.motivo
@@ -258,7 +276,7 @@ def test_la_conversion_respeta_el_colchon_de_la_cuenta_usd(belo):
 
 
 def test_si_el_colchon_no_deja_margen_no_convierte_y_avisa(belo):
-    belo(BeloFalso(usd="400.00"))  # 400 − 300 apartados = 100: todo es colchón
+    belo(BeloFalso(usd="300.00"))  # 300 − 200 de impuestos = 100: todo es colchón
     salida = correr(registrar())
     assert TipoOperacion.CONVERSION not in tipos(salida)
     assert any("bajaría de tu mínimo de 100.00 USD" in e for e in salida["errores"])
@@ -266,7 +284,7 @@ def test_si_el_colchon_no_deja_margen_no_convierte_y_avisa(belo):
 
 def test_la_conversion_cuenta_lo_ya_comprometido_desde_la_cuenta_usd(belo):
     # Un pago de Adobe aprobado y sin ejecutar todavía va a salir de cuenta_usd.
-    cliente = belo(BeloFalso(usd="600.00"))
+    cliente = belo(BeloFalso(usd="500.00"))
     adobe = guardar_operacion(Operacion(
         thread_id="otro-hilo", agente="pagos", tipo="pago", monto=Decimal("22.99"), moneda="USD",
         origen="cuenta_usd", destino="comercio:adobe", motivo="adobe del mes",
@@ -274,14 +292,14 @@ def test_la_conversion_cuenta_lo_ya_comprometido_desde_la_cuenta_usd(belo):
     assert decidir_operacion(adobe.id, belo=cliente).estado == EstadoOperacion.APROBADA
 
     salida = correr(registrar())
-    assert montos(salida)[2] == Decimal("177.01")  # 600 − 22,99 − 300 − 100
+    assert montos(salida)[1] == Decimal("177.01")  # 500 − 22,99 − 200 − 100
     assert todas_aprobadas(salida, cliente)
 
 
 def test_sin_colchon_en_usd_la_conversion_llega_al_saldo(belo):
     guardar_reglas(Reglas(seguridad=ReglasSeguridad(saldo_minimo=[])))
-    belo(BeloFalso(usd="400.00"))  # 400 − 300 apartados = 100
-    conversion = operaciones(correr(registrar()))[2]
+    belo(BeloFalso(usd="300.00"))  # 300 − 200 de impuestos = 100
+    conversion = operaciones(correr(registrar()))[1]
     assert conversion.monto == Decimal("100.00")
     assert "es lo que queda disponible en cuenta_usd" in conversion.motivo
 
@@ -302,7 +320,7 @@ def test_no_convierte_para_un_gasto_fijo_ya_comprometido(belo):
 
 def test_usa_la_cotizacion_de_belo(belo):
     belo(BeloFalso(tasa="1300.00"))
-    assert montos(correr(registrar()))[2] == Decimal("250.00")  # 325.000 / 1.300
+    assert montos(correr(registrar()))[1] == Decimal("250.00")  # 325.000 / 1.300
 
 
 @pytest.mark.parametrize("tasa", ["5", "abc", "NaN", None])
@@ -320,11 +338,11 @@ def test_con_solo_la_cotizacion_de_respaldo_propone_la_conversion_que_pide_aprob
     monkeypatch.delenv("PERMITIR_COTIZACION_RESPALDO", raising=False)
     belo(BeloSinCotizacion())
     salida = correr(registrar())
-    assert montos(salida)[2] == Decimal("282.61")      # calculada con la tasa de respaldo
+    assert montos(salida)[1] == Decimal("282.61")      # calculada con la tasa de respaldo
     assert any("respaldo" in e and "aprobación" in e for e in salida["errores"])
     eventos = listar_eventos(operacion_id=salida["ids_operaciones"][0])
     assert any(e.tipo == "aviso" and "respaldo" in e.mensaje for e in eventos)
-    conversion = obtener_operacion(salida["ids_operaciones"][2])
+    conversion = obtener_operacion(salida["ids_operaciones"][1])
     decidida = decidir_operacion(conversion.id, BeloSinCotizacion())
     assert decidida.estado == EstadoOperacion.REQUIERE_APROBACION
     assert decidida.regla_aplicada == "conversion.sin_cotizacion"
@@ -340,7 +358,7 @@ def test_el_respaldo_permitido_por_el_equipo_convierte_pero_avisa(belo, monkeypa
     monkeypatch.setenv("PERMITIR_COTIZACION_RESPALDO", "true")
     belo(BeloSinCotizacion())
     salida = correr(registrar())
-    assert montos(salida)[2] == Decimal("282.61")
+    assert montos(salida)[1] == Decimal("282.61")
     assert any("respaldo" in e and "permitida" in e for e in salida["errores"])
 
 
@@ -358,10 +376,10 @@ def test_una_cotizacion_sin_fuente_no_se_trata_como_real(belo, monkeypatch):
     assert decidir_operacion(conversion.id, BeloSinFuente()).estado == EstadoOperacion.REQUIERE_APROBACION
 
 
-def test_con_belo_caido_propone_solo_los_apartados_y_lo_deja_en_la_bitacora(belo):
+def test_con_belo_caido_propone_solo_los_impuestos_y_lo_deja_en_la_bitacora(belo):
     belo(BeloFalso(caido=True))
     salida = correr(registrar())
-    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO]
+    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS]
     assert any("Belo no respondió" in e for e in salida["errores"])
     avisos = [e for e in listar_eventos(operacion_id=salida["ids_operaciones"][0]) if e.tipo == "aviso"]
     assert any("Belo no respondió" in e.mensaje for e in avisos)
@@ -373,10 +391,9 @@ def test_con_belo_caido_propone_solo_los_apartados_y_lo_deja_en_la_bitacora(belo
 def test_la_clave_sale_del_ingreso_y_cada_propuesta_tiene_su_id(belo):
     ingreso = registrar()
     ops = operaciones(correr(ingreso))
-    assert len({op.id for op in ops}) == 3
+    assert len({op.id for op in ops}) == 2
     assert [op.clave_idempotencia for op in ops] == [
         f"separar_impuestos_{ingreso.id}",
-        f"ahorro_rendimiento_{ingreso.id}",
         f"conversion_{ingreso.id}",
     ]
 
@@ -386,7 +403,7 @@ def test_reejecutar_el_nodo_no_duplica_propuestas(belo):
     primera = correr(ingreso)
     segunda = correr(ingreso)
     assert segunda["ids_operaciones"] == primera["ids_operaciones"]
-    assert len(listar_operaciones()) == 3
+    assert len(listar_operaciones()) == 2
 
 
 def test_el_mismo_ingreso_desde_otro_hilo_no_duplica(belo):
@@ -394,10 +411,10 @@ def test_el_mismo_ingreso_desde_otro_hilo_no_duplica(belo):
     primera = correr(ingreso, hilo="hilo-a")
     segunda = correr(ingreso, hilo="hilo-b")
     assert segunda["ids_operaciones"] == primera["ids_operaciones"]
-    assert len(listar_operaciones()) == 3
+    assert len(listar_operaciones()) == 2
 
 
-def test_corridas_simultaneas_del_mismo_ingreso_crean_tres_propuestas(belo):
+def test_corridas_simultaneas_del_mismo_ingreso_crean_dos_propuestas(belo):
     ingreso = registrar()
     barrera = threading.Barrier(4)
     salidas, fallas = [], []
@@ -416,7 +433,7 @@ def test_corridas_simultaneas_del_mismo_ingreso_crean_tres_propuestas(belo):
         hilo.join()
 
     assert fallas == []
-    assert len(listar_operaciones()) == 3
+    assert len(listar_operaciones()) == 2
     assert all(s["ids_operaciones"] == salidas[0]["ids_operaciones"] for s in salidas)
 
 
@@ -424,20 +441,20 @@ def test_dos_ingresos_distintos_se_reparten_por_separado(belo):
     a = correr(registrar(), hilo="hilo-a")
     b = correr(registrar(), hilo="hilo-b")
     assert set(a["ids_operaciones"]).isdisjoint(b["ids_operaciones"])
-    assert len(listar_operaciones()) == 6
+    assert len(listar_operaciones()) == 4
 
 
 def test_completa_una_corrida_parcial_sin_duplicar(belo):
     ingreso = registrar()
     belo(BeloFalso(caido=True))
     parcial = correr(ingreso)
-    assert len(parcial["ids_operaciones"]) == 2
+    assert len(parcial["ids_operaciones"]) == 1
 
     belo(BeloFalso())
     completa = correr(ingreso)
-    assert completa["ids_operaciones"][:2] == parcial["ids_operaciones"]
-    assert len(completa["ids_operaciones"]) == 3
-    assert len(listar_operaciones()) == 3
+    assert completa["ids_operaciones"][:1] == parcial["ids_operaciones"]
+    assert len(completa["ids_operaciones"]) == 2
+    assert len(listar_operaciones()) == 2
 
 
 def test_una_reejecucion_con_belo_caido_no_deja_huerfana_la_conversion(belo):
@@ -454,7 +471,7 @@ def test_si_cambio_la_cotizacion_se_mantiene_la_propuesta_original(belo):
     belo(BeloFalso(tasa="1300.00"))  # ahora calcularía 250,00 en vez de 282,61
     segunda = correr(ingreso)
     assert segunda["ids_operaciones"] == primera["ids_operaciones"]
-    assert montos(segunda)[2] == Decimal("282.61")
+    assert montos(segunda)[1] == Decimal("282.61")
     assert any("se mantiene la original" in e for e in segunda["errores"])
 
 
@@ -470,11 +487,8 @@ def test_los_avisos_no_se_repiten_en_la_bitacora_al_reejecutar(belo):
 # ---------------------------------------------------------------- plan del planificador
 
 
-def plan(ahorro=None, conversion=None, razon_ahorro="", razon_conversion="", **extra) -> dict:
-    datos = {
-        "porcentaje_ahorro": {"valor": ahorro, "razon": razon_ahorro},
-        "monto_conversion_usd": {"valor": conversion, "razon": razon_conversion},
-    }
+def plan(conversion=None, razon_conversion="", **extra) -> dict:
+    datos = {"monto_conversion_usd": {"valor": conversion, "razon": razon_conversion}}
     datos.update(extra)
     return datos
 
@@ -500,43 +514,9 @@ def test_sin_plan_el_respaldo_es_el_de_siempre():
     assert con_plan_vacio.avisos == []
 
 
-def test_el_ahorro_del_plan_dentro_del_rango_se_usa_y_el_monto_lo_calcula_python():
-    propuesta = proponer_con(plan(ahorro="15", razon_ahorro="Este mes tus gastos son bajos"))
-    ahorro = por_tipo(propuesta)[TipoOperacion.AHORRO_RENDIMIENTO]
-    assert ahorro.monto == Decimal("150.00")
-    assert ahorro.motivo == (
-        "Aparto el 15% del ingreso de 1000.00 USD para tu ahorro con rendimiento: Este mes tus gastos son bajos."
-    )
-    assert propuesta.avisos == []
-
-
-@pytest.mark.parametrize("ahorro", ["9.99", "25.01", "30"])
-def test_el_ahorro_fuera_del_rango_usa_el_respaldo_y_avisa(ahorro):
-    propuesta = proponer_con(plan(ahorro=ahorro, razon_ahorro="Ahorra mucho"))
-    op = por_tipo(propuesta)[TipoOperacion.AHORRO_RENDIMIENTO]
-    assert op.monto == Decimal("100.00")
-    assert op.motivo.endswith("según tu regla.")
-    assert "Ahorra mucho" not in op.motivo
-    assert any("fuera de lo que permite tu mandato (entre 10% y 25%)" in a for a in propuesta.avisos)
-
-
-@pytest.mark.parametrize("ahorro", ["10", "17.5", "25"])
-def test_el_ahorro_del_plan_dentro_del_rango_lo_aprueba_el_motor_solo(belo, ahorro):
-    salida = correr(registrar(), plan=plan(ahorro=ahorro, razon_ahorro="Tus gastos son bajos"))
-    assert operaciones(salida)[1].monto == Decimal(ahorro) * 10
-    assert decidir_todas(salida)[1] == (EstadoOperacion.APROBADA, "ingresos.porcentaje_ahorro")
-
-
-def test_con_reglas_en_formato_viejo_el_rango_queda_fijo_y_el_plan_no_lo_cambia():
-    viejas = Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "20", "porcentaje_ahorro": "10"}})
-    propuesta = proponer_con(plan(ahorro="15"), viejas)
-    assert por_tipo(propuesta)[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("100.00")
-    assert any("entre 10% y 10%" in a for a in propuesta.avisos)
-
-
 def test_la_conversion_del_plan_se_usa_si_no_supera_el_tope(belo):
     salida = correr(registrar(), plan=plan(conversion="150.00", razon_conversion="El peso está estable este mes"))
-    conversion = operaciones(salida)[2]
+    conversion = operaciones(salida)[1]
     assert conversion.monto == Decimal("150.00")
     assert conversion.motivo == (
         "Convierto 150.00 USD a ARS (a 1150.00 ARS por USD): El peso está estable este mes. "
@@ -547,18 +527,18 @@ def test_la_conversion_del_plan_se_usa_si_no_supera_el_tope(belo):
 
 def test_la_conversion_del_plan_sobre_el_tope_usa_el_respaldo_y_avisa(belo):
     salida = correr(registrar(), plan=plan(conversion="5000", razon_conversion="Convierte todo"))
-    conversion = operaciones(salida)[2]
+    conversion = operaciones(salida)[1]
     assert conversion.monto == Decimal("282.61")
     assert "Convierte todo" not in conversion.motivo
     assert any("más de lo permitido ahora (282.61 USD)" in e for e in salida["errores"])
     assert todas_aprobadas(salida)
 
 
-def test_el_limite_de_conversion_cuenta_el_ahorro_que_eligio_el_plan():
-    # 100 USD: 20 impuestos + 25 de ahorro → quedan 55, aunque el tope sea 282,61.
-    propuesta = proponer_con(plan(ahorro="25", conversion="70"), monto="100.00")
-    assert [op.monto for op in propuesta.operaciones] == [Decimal("20.00"), Decimal("25.00"), Decimal("55.00")]
-    assert any("convierto 55.00 USD" in a for a in propuesta.avisos)
+def test_el_limite_de_conversion_cuenta_los_impuestos():
+    # 100 USD: 20 de impuestos → quedan 80, aunque el tope sea 282,61 y el plan pida 90.
+    propuesta = proponer_con(plan(conversion="90"), monto="100.00")
+    assert [op.monto for op in propuesta.operaciones] == [Decimal("20.00"), Decimal("80.00")]
+    assert any("convierto 80.00 USD" in a for a in propuesta.avisos)
 
 
 def test_el_plan_puede_decidir_no_convertir_y_queda_a_la_vista(belo):
@@ -577,7 +557,7 @@ def test_sin_cotizacion_el_plan_no_puede_forzar_una_conversion(belo):
 
 def test_el_plan_no_puede_cambiar_los_impuestos(belo):
     salida = correr(registrar(), plan=plan(
-        ahorro="10", porcentaje_impuestos={"valor": "0", "razon": "no pagues impuestos"},
+        porcentaje_impuestos={"valor": "0", "razon": "no pagues impuestos"},
         monto_impuestos="0.00",
     ))
     assert operaciones(salida)[0].monto == Decimal("200.00")
@@ -590,30 +570,29 @@ def test_la_razon_del_plan_no_cambia_montos_ni_destinos(belo):
     ))
     assert [(op.monto, op.destino) for op in operaciones(salida)] == [
         (Decimal("200.00"), "1"),
-        (Decimal("100.00"), "2"),
         (Decimal("100.00"), "cuenta_ars"),
     ]
 
 
 @pytest.mark.parametrize("plan_roto", [
-    plan(ahorro=15.0),
-    plan(ahorro="abc"),
-    plan(ahorro="NaN"),
+    plan(conversion=150.0),
+    plan(conversion="abc"),
+    plan(conversion="NaN"),
     plan(conversion="-5"),
     plan(conversion="100.005"),
-    plan(ahorro="15", razon_ahorro="x" * 201),
-    "ahorra el 25%",
+    plan(conversion="150", razon_conversion="x" * 201),
+    "convierte 150",
 ])
 def test_un_plan_con_formato_invalido_usa_el_respaldo_y_avisa(belo, plan_roto):
     salida = correr(registrar(), plan=plan_roto)
-    assert montos(salida) == [Decimal("200.00"), Decimal("100.00"), Decimal("282.61")]
+    assert montos(salida) == [Decimal("200.00"), Decimal("282.61")]
     assert any("formato inválido" in e for e in salida["errores"])
     assert todas_aprobadas(salida)
 
 
 def test_acepta_el_plan_completo_del_planificador():
-    completo = plan(ahorro="12", orden_pagos=["alquiler", "internet"], resumen="Mes tranquilo")
-    assert PlanIngreso.model_validate(completo).porcentaje_ahorro.valor == Decimal(12)
+    completo = plan(conversion="120", orden_pagos=["alquiler", "internet"], resumen="Mes tranquilo")
+    assert PlanIngreso.model_validate(completo).monto_conversion_usd.valor == Decimal(120)
 
 
 def test_la_razon_queda_en_una_sola_linea():
@@ -626,8 +605,8 @@ def test_otro_plan_al_reejecutar_mantiene_las_propuestas_originales(belo):
     primera = correr(ingreso, plan=plan(conversion="150"))
     segunda = correr(ingreso, plan=plan(conversion="200"))
     assert segunda["ids_operaciones"] == primera["ids_operaciones"]
-    assert montos(segunda)[2] == Decimal("150.00")
-    assert len(listar_operaciones()) == 3
+    assert montos(segunda)[1] == Decimal("150.00")
+    assert len(listar_operaciones()) == 2
 
 
 # ---------------------------------------------------------------- seguridad
@@ -718,11 +697,10 @@ def test_un_ingreso_en_otra_moneda_aceptada_sale_de_su_propia_cuenta(monkeypatch
     propuesta = proponer_operaciones_ingreso(evento, Reglas(), saldos, HILO, Decimal("282.61"), Decimal(1150))
     assert [(op.tipo, op.origen, op.moneda) for op in propuesta.operaciones] == [
         (TipoOperacion.SEPARAR_IMPUESTOS, "cuenta_usdc", Moneda.USDC),
-        (TipoOperacion.AHORRO_RENDIMIENTO, "cuenta_usdc", Moneda.USDC),
         (TipoOperacion.CONVERSION, "cuenta_usdc", Moneda.USDC),
     ]
     # El saldo que cuenta es el de cuenta_usdc (1.000), no el de cuenta_usd (150).
-    assert propuesta.operaciones[2].monto == Decimal("282.61")
+    assert propuesta.operaciones[1].monto == Decimal("282.61")
     assert all("1000.00 USDC" in op.motivo or "USDC a ARS" in op.motivo for op in propuesta.operaciones)
 
 
@@ -756,7 +734,7 @@ def test_nodo_dentro_de_un_stategraph_de_langgraph(belo):
     inicial = {"evento": evento_de(registrar()), "ids_operaciones": [], "errores": []}
     final = constructor.compile().invoke(inicial, CONFIG)
 
-    assert len(final["ids_operaciones"]) == 3
+    assert len(final["ids_operaciones"]) == 2
     assert all(obtener_operacion(i).thread_id == HILO for i in final["ids_operaciones"])
 
 
@@ -775,7 +753,7 @@ def test_con_el_simulador_real_de_belo(belo, monkeypatch, tmp_path):
     cliente.simular_deposito("1000.00", "USD", CLIENTE)
 
     salida = correr(registrar())
-    assert montos(salida) == [Decimal("200.00"), Decimal("100.00"), Decimal("282.61")]
+    assert montos(salida) == [Decimal("200.00"), Decimal("282.61")]
     assert todas_aprobadas(salida, cliente)
 
 
