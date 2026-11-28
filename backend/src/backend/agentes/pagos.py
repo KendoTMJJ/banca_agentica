@@ -73,15 +73,14 @@ def ordenar_gastos(gastos: list[GastoFijo], orden_pagos: list[str] | None) -> tu
     if not orden_pagos:
         return gastos, []
     por_comercio = {g.comercio: g for g in gastos}
-    gastos_del_mandato = set(por_comercio)
     ordenados: list[GastoFijo] = []
     ignorados: list[str] = []
     for comercio in orden_pagos:
         gasto = por_comercio.pop(comercio, None)
         if gasto is not None:
             ordenados.append(gasto)
-        elif comercio not in gastos_del_mandato and comercio not in ignorados:
-            ignorados.append(comercio)  # un repetido sí es gasto fijo: no se cuenta como ignorado
+        elif comercio not in ignorados:
+            ignorados.append(comercio)
     # Los que el plan no mencionó siguen por prioridad (los repetidos ya salieron del dict).
     ordenados.extend(g for g in gastos if g.comercio in por_comercio)
     return ordenados, ignorados
@@ -98,7 +97,8 @@ def proponer_pagos(
     gastos, ignorados = ordenar_gastos(reglas.pagos.gastos_fijos, orden_pagos)
     if ignorados:
         # Se informa la cantidad, no los nombres: vienen de un texto que puede no ser confiable.
-        avisos.append(f"El orden de pagos del plan incluía {len(ignorados)} comercio(s) que no son gastos fijos; se ignoran.")
+        avisos.append(
+            f"El orden de pagos del plan incluía {len(ignorados)} comercio(s) que no son gastos fijos; se ignoran.")
 
     operaciones: list[Operacion] = []
     for gasto in gastos:
@@ -106,7 +106,8 @@ def proponer_pagos(
             continue
         origen = cuenta_operativa(gasto.moneda)
         if origen is None:
-            avisos.append(f"No propongo el pago de {gasto.comercio}: no hay una cuenta para pagar en {gasto.moneda}.")
+            avisos.append(
+                f"No propongo el pago de {gasto.comercio}: no hay una cuenta para pagar en {gasto.moneda}.")
             continue
         operaciones.append(
             Operacion(
@@ -144,7 +145,8 @@ def _guardar(operaciones: list[Operacion], avisos: list[str]) -> list[Operacion]
         except ClaveReutilizada:
             existente = obtener_por_clave(op.clave_idempotencia)
             if existente is not None:
-                avisos.append(f"Ya había una propuesta de pago a {op.destino} en este flujo; se mantiene la original.")
+                avisos.append(
+                    f"Ya había una propuesta de pago a {op.destino} en este flujo; se mantiene la original.")
                 guardadas.append(existente)
     return guardadas
 
@@ -165,13 +167,15 @@ def _leer_orden(estado: dict, avisos: list[str]) -> list[str] | None:
     if plan is None:
         return None
     if not isinstance(plan, dict):
-        avisos.append("El plan del planificador llegó con un formato inválido: pago por la prioridad de tu mandato.")
+        avisos.append(
+            "El plan del planificador llegó con un formato inválido: pago por la prioridad de tu mandato.")
         return None
     orden = plan.get("orden_pagos")
     if orden is None:
         return None
     if not isinstance(orden, list) or not all(isinstance(c, str) for c in orden):
-        avisos.append("El orden de pagos del plan llegó con un formato inválido: pago por la prioridad de tu mandato.")
+        avisos.append(
+            "El orden de pagos del plan llegó con un formato inválido: pago por la prioridad de tu mandato.")
         return None
     return orden
 
@@ -186,11 +190,11 @@ def nodo_pagos(estado: dict, config: RunnableConfig) -> dict:
     reglas = obtener_reglas()
     avisos: list[str] = []
     orden = _leer_orden(estado, avisos)
-    propuesta = proponer_pagos(reglas, comercios_pagados_en_mes(), thread_id, orden)
+    propuesta = proponer_pagos(
+        reglas, comercios_pagados_en_mes(), thread_id, orden)
     avisos.extend(propuesta.avisos)
     guardadas = _guardar(propuesta.operaciones, avisos)
     return {
         "ids_operaciones": [op.id for op in guardadas],
         "errores": [f"pagos: {aviso}" for aviso in avisos],
     }
-
