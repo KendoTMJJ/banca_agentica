@@ -7,12 +7,15 @@ from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
     Decision,
     EstadoOperacion,
+    Operacion,
+    OperacionInvalida,
     OperacionNoEncontrada,
     TipoDecision,
     TransicionInvalida,
 )
 from backend.core.operaciones import (
     guardar_explicacion,
+    guardar_operacion,
     listar_operaciones,
     obtener_operacion,
 )
@@ -31,10 +34,10 @@ def test_operacion_inexistente():
         obtener_operacion("no-existe")
 
 
-def test_listar_filtra_por_estado(crear_operacion):
+def test_listar_filtra_por_estado(crear_operacion, decidir):
     a = crear_operacion()
     crear_operacion()
-    transicionar(a.id, "propuesta", "aprobada")
+    decidir(a.id, "auto")
     assert [o.id for o in listar_operaciones(estado="aprobada")] == [a.id]
 
 
@@ -47,35 +50,77 @@ def test_aplicar_decision_guarda_regla_y_fecha(crear_operacion):
     assert actualizada.decidido_en is not None
 
 
-def test_transicion_no_permitida_por_el_contrato(crear_operacion):
+# ---------------------------------------------------------------- auditoría: saltarse el motor
+
+
+@pytest.mark.parametrize("cambio", [
+    {"estado": "aprobada"},
+    {"decision": "auto"},
+    {"regla_aplicada": "inventada"},
+])
+def test_no_se_puede_guardar_una_operacion_ya_decidida(cambio):
+    """Hallazgo 1: solo entran propuestas sin decidir."""
+    datos = {"thread_id": "t", "agente": "pagos", "tipo": "pago", "monto": "9000", "moneda": "USD",
+             "origen": "cuenta_usd", "destino": "comercio:casino", "motivo": "x", **cambio}
+    with pytest.raises(OperacionInvalida):
+        guardar_operacion(Operacion(**datos))
+    assert listar_operaciones() == []
+
+
+def test_no_se_sale_de_propuesta_sin_decision_del_motor(crear_operacion):
+    """Hallazgo 2."""
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "bloqueada")
+    with pytest.raises(TransicionInvalida):
+        transicionar(op.id, "propuesta", "aprobada")
+    assert obtener_operacion(op.id).estado == EstadoOperacion.PROPUESTA
+
+
+def test_la_decision_debe_coincidir_con_el_estado(crear_operacion):
+    op = crear_operacion()
+    with pytest.raises(TransicionInvalida):
+        transicionar(op.id, "propuesta", "aprobada", decision="bloqueada", regla_aplicada="x")
+
+
+def test_transicion_fallida_no_deja_rastro_en_bitacora(crear_operacion, decidir):
+    op = crear_operacion()
+    decidir(op.id, "bloqueada")
+    antes = len(listar_eventos(operacion_id=op.id))
+    with pytest.raises(TransicionInvalida):
+        transicionar(op.id, "requiere_aprobacion", "aprobada")
+    assert len(listar_eventos(operacion_id=op.id)) == antes
+
+
+# ---------------------------------------------------------------- máquina de estados
+
+
+def test_transicion_no_permitida_por_el_contrato(crear_operacion, decidir):
+    op = crear_operacion()
+    decidir(op.id, "bloqueada")
     with pytest.raises(TransicionInvalida):
         transicionar(op.id, "bloqueada", "aprobada")
 
 
-def test_desconocida_no_vuelve_a_ejecutando(crear_operacion):
+def test_desconocida_no_vuelve_a_ejecutando(crear_operacion, poner_ejecutando):
     """Prueba 9 (parte de estados): una 'desconocida' no se reintenta a ciegas."""
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "aprobada")
-    transicionar(op.id, "aprobada", "ejecutando")
+    poner_ejecutando(op.id)
     transicionar(op.id, "ejecutando", "desconocida")
     with pytest.raises(TransicionInvalida):
         transicionar(op.id, "desconocida", "ejecutando")
 
 
-def test_aprobar_dos_veces_la_segunda_falla(crear_operacion):
+def test_aprobar_dos_veces_la_segunda_falla(crear_operacion, decidir):
     """Prueba 7: la segunda aprobación recibe TransicionInvalida (HTTP 409)."""
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "requiere_aprobacion")
+    decidir(op.id, "requiere_aprobacion")
     transicionar(op.id, "requiere_aprobacion", "aprobada")
     with pytest.raises(TransicionInvalida):
         transicionar(op.id, "requiere_aprobacion", "aprobada")
 
 
-def test_aprobaciones_simultaneas_solo_una_gana(crear_operacion):
+def test_aprobaciones_simultaneas_solo_una_gana(crear_operacion, decidir):
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "requiere_aprobacion")
+    decidir(op.id, "requiere_aprobacion")
     barrera, exitos, errores = threading.Barrier(8), [], []
 
     def aprobar():
@@ -95,10 +140,9 @@ def test_aprobaciones_simultaneas_solo_una_gana(crear_operacion):
     assert len(errores) == 7
 
 
-def test_ejecutada_registra_fecha_y_bitacora(crear_operacion):
+def test_ejecutada_registra_fecha_y_bitacora(crear_operacion, poner_ejecutando):
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "aprobada")
-    transicionar(op.id, "aprobada", "ejecutando")
+    poner_ejecutando(op.id)
     final = transicionar(op.id, "ejecutando", "ejecutada", resultado={"referencia_externa": "belo_1"})
     assert final.ejecutado_en is not None
     assert final.resultado == {"referencia_externa": "belo_1"}
@@ -114,9 +158,9 @@ def test_explicacion_no_cambia_estado(crear_operacion):
     assert actualizada.estado == EstadoOperacion.PROPUESTA
 
 
-def test_estado_sobrevive_reinicio(crear_operacion):
+def test_estado_sobrevive_reinicio(crear_operacion, decidir):
     """Prueba 5: los datos viven en SQLite, no en memoria."""
     op = crear_operacion()
-    transicionar(op.id, "propuesta", "aprobada")
+    decidir(op.id, "auto")
     # Una conexión nueva (como tras reiniciar el backend) ve el mismo estado.
     assert obtener_operacion(op.id).estado == EstadoOperacion.APROBADA

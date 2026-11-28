@@ -34,3 +34,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.ruff.lint]
+# Reglas por defecto + seguridad (flake8-bandit): inyección SQL, secretos en el código,
+# eval/exec, subprocess con shell, etc. Un caso aceptado se marca con "# noqa: S608"
+# y un comentario que explique por qué es seguro.
+extend-select = ["S"]
+
+[tool.ruff.lint.per-file-ignores]
+# En las pruebas, assert es la forma normal de verificar.
+"tests/**" = ["S101"]

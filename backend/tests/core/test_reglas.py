@@ -106,6 +106,25 @@ def test_6_conversion_para_gastos_fijos_es_auto():
     assert d.decision == TipoDecision.AUTO
 
 
+@pytest.mark.parametrize("cambio", [
+    {"destino": "cuenta_atacante"},          # destino que no es una cuenta propia
+    {"destino": "cuenta_usd"},               # cuenta propia, pero no en moneda local
+    {"moneda_destino": "USDC"},              # no convierte a la moneda local
+])
+def test_6_conversion_rara_dentro_del_tope_pregunta(cambio):
+    """Hallazgo 3: el tope de gastos fijos no basta para aprobar una conversión."""
+    contexto = CONTEXTO.model_copy(update={"monto_conversion_autorizado": Decimal(400)})
+    datos = {"agente": "ingresos", "tipo": "conversion", "monto": Decimal(300), "moneda_destino": "ARS",
+             "destino": "cuenta_ars", **cambio}
+    assert decidir(op(**datos), contexto=contexto).decision == TipoDecision.REQUIERE_APROBACION
+
+
+def test_reglas_rechazan_impuestos_mas_ahorro_sobre_100():
+    """Hallazgo 6."""
+    with pytest.raises(ValueError):
+        Reglas.model_validate({"ingresos": {"porcentaje_impuestos": "80", "porcentaje_ahorro": "80"}})
+
+
 def test_6_conversion_sin_tope_pregunta():
     d = decidir(op(agente="ingresos", tipo="conversion", monto=Decimal(380), moneda_destino="ARS",
                    destino="cuenta_ars"))

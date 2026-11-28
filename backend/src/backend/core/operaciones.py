@@ -4,8 +4,13 @@ import json
 import sqlite3
 
 from backend.core.bitacora import registrar_evento
-from backend.core.db import conexion
-from backend.core.modelos import EstadoOperacion, Operacion, OperacionNoEncontrada
+from backend.core.db import conexion, transaccion
+from backend.core.modelos import (
+    EstadoOperacion,
+    Operacion,
+    OperacionInvalida,
+    OperacionNoEncontrada,
+)
 
 COLUMNAS = (
     "id", "clave_idempotencia", "thread_id", "agente", "tipo", "monto", "moneda",
@@ -29,17 +34,35 @@ def fila_a_operacion(fila: sqlite3.Row) -> Operacion:
 
 
 def guardar_operacion(op: Operacion) -> Operacion:
-    """Guarda una propuesta nueva. Falla si el id o la clave ya existen (nunca se duplican)."""
+    """Guarda una propuesta nueva. Solo entran propuestas limpias: el resto lo decide el núcleo.
+
+    Falla si el id o la clave ya existen (nunca se duplican).
+    """
+    ya_decidida = (
+        op.estado != EstadoOperacion.PROPUESTA
+        or op.decision is not None
+        or op.regla_aplicada is not None
+        or op.resultado is not None
+        or op.decidido_en is not None
+        or op.ejecutado_en is not None
+    )
+    if ya_decidida:
+        raise OperacionInvalida(
+            "Solo se guardan propuestas sin decidir: el estado lo cambia el motor de reglas"
+        )
+
     marcadores = ", ".join("?" for _ in COLUMNAS)
-    with conexion() as con:
+    with transaccion() as con:
         con.execute(
-            f"INSERT INTO operaciones ({', '.join(COLUMNAS)}) VALUES ({marcadores})",
+            # Seguro: COLUMNAS es una constante del código; los valores van con '?'.
+            f"INSERT INTO operaciones ({', '.join(COLUMNAS)}) VALUES ({marcadores})",  # noqa: S608
             _a_fila(op),
         )
-    registrar_evento(
-        op.id, "propuesta_creada",
-        f"{op.agente.value} propone {op.tipo.value} de {op.monto} {op.moneda.value}: {op.motivo}",
-    )
+        registrar_evento(
+            op.id, "propuesta_creada",
+            f"{op.agente.value} propone {op.tipo.value} de {op.monto} {op.moneda.value}: {op.motivo}",
+            con=con,
+        )
     return op
 
 
@@ -75,11 +98,11 @@ def listar_operaciones(
 
 def guardar_explicacion(op_id: str, explicacion: str) -> Operacion:
     """La explicación se agrega al final; no cambia el estado."""
-    with conexion() as con:
+    with transaccion() as con:
         cursor = con.execute(
             "UPDATE operaciones SET explicacion = ? WHERE id = ?", (explicacion, op_id)
         )
-    if cursor.rowcount == 0:
-        raise OperacionNoEncontrada(op_id)
-    registrar_evento(op_id, "explicacion", explicacion)
+        if cursor.rowcount == 0:
+            raise OperacionNoEncontrada(op_id)
+        registrar_evento(op_id, "explicacion", explicacion, con=con)
     return obtener_operacion(op_id)

@@ -1,16 +1,23 @@
 """Bitácora: el registro de todo lo que pasó con cada operación."""
 
+import sqlite3
+
 from backend.core.db import conexion
 from backend.core.modelos import EventoBitacora
 
 
-def registrar_evento(operacion_id: str, tipo: str, mensaje: str) -> EventoBitacora:
+def registrar_evento(
+    operacion_id: str, tipo: str, mensaje: str, con: sqlite3.Connection | None = None
+) -> EventoBitacora:
+    """Si se pasa `con`, el evento se guarda en la misma transacción que el cambio que lo causó."""
     evento = EventoBitacora(operacion_id=operacion_id, tipo=tipo, mensaje=mensaje)
-    with conexion() as con:
-        con.execute(
-            "INSERT INTO bitacora (id, operacion_id, tipo, mensaje, fecha) VALUES (?, ?, ?, ?, ?)",
-            (evento.id, evento.operacion_id, evento.tipo, evento.mensaje, evento.fecha.isoformat()),
-        )
+    fila = (evento.id, evento.operacion_id, evento.tipo, evento.mensaje, evento.fecha.isoformat())
+    consulta = "INSERT INTO bitacora (id, operacion_id, tipo, mensaje, fecha) VALUES (?, ?, ?, ?, ?)"
+    if con is not None:
+        con.execute(consulta, fila)
+    else:
+        with conexion() as nueva:
+            nueva.execute(consulta, fila)
     return evento
 
 

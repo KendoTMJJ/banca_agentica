@@ -3,7 +3,8 @@ from decimal import Decimal
 import pytest
 
 from backend.core.db import configurar_bd, inicializar_bd
-from backend.core.modelos import Operacion
+from backend.core.maquina_estados import aplicar_decision, transicionar
+from backend.core.modelos import Decision, Operacion, TipoDecision
 from backend.core.operaciones import guardar_operacion
 
 
@@ -32,3 +33,22 @@ def crear_operacion():
         return guardar_operacion(Operacion(**datos))
 
     return _crear
+
+
+@pytest.fixture
+def decidir():
+    """Simula la decisión del motor de reglas (la única forma de salir de 'propuesta')."""
+    def _decidir(op_id: str, tipo: str = "auto", regla: str = "prueba") -> Operacion:
+        return aplicar_decision(op_id, Decision(decision=TipoDecision(tipo), regla_aplicada=regla, detalle="prueba"))
+
+    return _decidir
+
+
+@pytest.fixture
+def poner_ejecutando(decidir):
+    """Lleva una propuesta a 'ejecutando' por el camino legítimo."""
+    def _poner(op_id: str) -> Operacion:
+        decidir(op_id, "auto")
+        return transicionar(op_id, "aprobada", "ejecutando")
+
+    return _poner
