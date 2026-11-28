@@ -18,7 +18,7 @@ if os.getenv("BANCA_CARGAR_ENV", "true").lower() != "false":
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import consultas, demo, flujos, operaciones
+from backend.api import consultas, demo, explicaciones, flujos, operaciones
 from backend.api import dependencias as deps
 from backend.api.errores import registrar_manejadores
 from backend.core.db import inicializar_bd
@@ -44,9 +44,25 @@ app = FastAPI(
     lifespan=ciclo_de_vida,
 )
 
+ORIGENES_POR_DEFECTO = ("http://localhost:5173",)   # Vite en desarrollo
+
+
+def origenes_cors() -> list[str]:
+    """Orígenes del frontend que pueden llamar a la API (CORS_ORIGENES, separados por coma).
+
+    Nunca "*": cualquier página abierta en el navegador podría aprobar operaciones en la API local.
+    """
+    texto = os.getenv("CORS_ORIGENES", "")
+    origenes = [o.strip().rstrip("/") for o in texto.split(",") if o.strip()]
+    validos = [o for o in origenes if o != "*" and o.startswith(("http://", "https://"))]
+    if len(validos) != len(origenes):
+        deps.log.warning("CORS_ORIGENES tiene valores inválidos (se ignoran): solo orígenes http(s), nunca '*'")
+    return validos or list(ORIGENES_POR_DEFECTO)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=origenes_cors(),
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
@@ -54,6 +70,7 @@ registrar_manejadores(app)
 app.include_router(operaciones.router)
 app.include_router(consultas.router)
 app.include_router(flujos.router)
+app.include_router(explicaciones.router)
 app.include_router(demo.router)
 
 

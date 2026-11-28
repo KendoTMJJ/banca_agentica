@@ -1,0 +1,15 @@
+{
+  "name": "banca-agentica",
+  "private": true,
+  "description": "Monorepo: backend (FastAPI + LangGraph, con uv) y frontend (React + Vite). Cada app lee su propio .env.",
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail -n back,front -c cyan,magenta \"npm:dev:back\" \"npm:dev:front\"",
+    "dev:back": "cd backend && uv run uvicorn backend.app:app --reload --app-dir src",
+    "dev:front": "node scripts/dev-front.mjs",
+    "test:back": "cd backend && uv run pytest -q",
+    "lint:back": "cd backend && uv run ruff check src tests"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
