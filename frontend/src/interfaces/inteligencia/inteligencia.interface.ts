@@ -30,3 +30,25 @@ export interface Simulacion {
   id: string | null;
   fecha: string | null;
 }
+
+/** POST /preguntas y GET /preguntas (agentes/consultor.py). */
+export interface Respuesta {
+  pregunta: string;
+  respuesta: string;
+  hechos: Record<string, unknown>;
+  fuente: "llm" | "plantilla";
+  id: string | null;
+  fecha: string | null;
+}
+
+/** GET /diagnostico/{op_id} (agentes/diagnostico.py): qué pasó con una operación que no se completó. */
+export interface Diagnostico {
+  operacion_id: string;
+  estado: string;
+  categoria: string;
+  que_paso: string;
+  se_movio_dinero: "no" | "si" | "verificando";
+  opciones: string[];
+  /** El código técnico, para soporte. */
+  codigo: string | null;
+}

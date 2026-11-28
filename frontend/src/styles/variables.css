@@ -39,6 +39,8 @@
   --borde-ok: #1e3d30;                          /* escenario de la simulación que alcanza */
   --borde-aviso: #4a3a12;                       /* escenario que no alcanza */
   --caja-ia: #1a1530;                           /* explicación y sugerencias de la IA */
+  --diagnostico-fondo: #1f1416;                 /* caja "Qué pasó" de una operación fallida */
+  --diagnostico-titulo: #ffb3bb;
 
   --grad-belo: linear-gradient(180deg, #0a0418 0%, #1c0a57 52%, #6a2eea 100%);
   --grad-belo-aprobacion: linear-gradient(180deg, #0a0418 0%, #1c0a57 60%, #5a24cf 100%);
