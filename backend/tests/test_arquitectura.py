@@ -61,11 +61,15 @@ def importaciones_prohibidas(codigo: str) -> list[str]:
 
 # Escritura de Belo: solo el ejecutor la usa, y solo dentro de ejecutar_operacion().
 METODOS_ESCRITURA_BELO = {
-    "mover_entre_cuentas", "convertir_moneda", "enviar_pago", "mover_a_rendimiento",
+    "cotizar_conversion", "cotizar_transferencia", "confirmar_operacion",      # Belo real (dos pasos)
+    "mover_entre_cuentas", "convertir_moneda", "enviar_pago", "mover_a_rendimiento",   # nombres viejos
     "congelar_tarjeta", "descongelar_tarjeta",
 }
 # Disparadores de la demo: ningún agente los usa (son de la API).
-METODOS_SOLO_DEMO = {"simular_ingreso", "simular_cobro_tarjeta", "reiniciar_demo", "configurar_fallas"}
+METODOS_SOLO_DEMO = {
+    "simular_deposito", "simular_aprobacion", "simular_deposito_en_alcancia",   # lo que hace la persona
+    "simular_ingreso", "simular_cobro_tarjeta", "reiniciar_demo", "configurar_fallas",
+}
 ARCHIVOS_EJECUTORES = {"ejecutor.py"}
 
 
@@ -138,6 +142,9 @@ def test_permite_el_camino_seguro(codigo):
     "belo.convertir_moneda('USD', 'ARS', '10', 'k')",
     "f = getattr(belo, 'mover_entre_cuentas')",
     "belo.reiniciar_demo()",
+    "belo.confirmar_operacion('tx-1', 'conversion')",
+    "obtener_belo().cotizar_transferencia('alias.x', 'ALIAS', '1', 'ARS')",
+    "belo.simular_aprobacion('tx-1')",
 ])
 def test_detecta_escrituras_de_belo_fuera_del_ejecutor(codigo):
     assert llamadas_prohibidas(codigo) != []

@@ -17,27 +17,20 @@ El LLM nunca recibe herramientas de escritura: solo devuelve texto estructurado 
 
 import logging
 import math
-import os
-import re
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any
 
 from pydantic import BaseModel
 
-SEGUNDOS_POR_DEFECTO = 20.0
+from backend import config
 
 log = logging.getLogger("backend.agentes.llm")
 
 
 def _variable(nombre: str, agente: str | None) -> str | None:
-    """La variable propia del agente gana sobre la general."""
-    if agente:
-        sufijo = re.sub(r"\W+", "_", agente).strip("_").upper()   # "mi agente" → MI_AGENTE
-        propia = os.getenv(f"{nombre}_{sufijo}")
-        if propia:
-            return propia
-    return os.getenv(nombre) or None
+    """La variable propia del agente (<NOMBRE>_<AGENTE>) gana sobre la general."""
+    return config.por_agente(nombre, agente)
 
 
 def modelo_configurado(agente: str | None = None) -> str | None:
@@ -47,10 +40,10 @@ def modelo_configurado(agente: str | None = None) -> str | None:
 def segundos_maximos(agente: str | None = None) -> float:
     texto = _variable("LLM_TIMEOUT", agente)
     try:
-        segundos = float(texto) if texto else SEGUNDOS_POR_DEFECTO
+        segundos = float(texto) if texto else config.llm_timeout_por_defecto()
     except ValueError:
-        return SEGUNDOS_POR_DEFECTO
-    return segundos if math.isfinite(segundos) and segundos > 0 else SEGUNDOS_POR_DEFECTO
+        return config.llm_timeout_por_defecto()
+    return segundos if math.isfinite(segundos) and segundos > 0 else config.llm_timeout_por_defecto()
 
 
 @lru_cache(maxsize=8)
@@ -60,7 +53,7 @@ def _crear_modelo(modelo: str, segundos: float):
 
     # El cliente también tiene límite: sin esto Gemini espera sin tope y reintenta 6 veces, y el
     # hilo seguiría gastando cuota después del corte. Sin temperature: Gemini 3+ no la acepta.
-    return init_chat_model(modelo, timeout=segundos, max_retries=1)
+    return init_chat_model(modelo, timeout=segundos, max_retries=config.llm_reintentos())
 
 
 def obtener_llm(agente: str | None = None):

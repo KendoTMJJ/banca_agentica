@@ -43,7 +43,6 @@ import operator
 import sqlite3
 import threading
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -51,6 +50,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from backend import config
 from backend.agentes.avisos import registrar_avisos
 from backend.agentes.ejecutor import ejecutar_aprobadas
 from backend.agentes.ingresos import EventoIngreso, nodo_ingresos
@@ -61,7 +61,7 @@ from backend.core.decision import decidir_operacion
 from backend.core.modelos import Agente, EstadoOperacion, Operacion
 from backend.core.operaciones import obtener_operacion
 
-RUTA_CHECKPOINTS = Path(__file__).resolve().parents[3] / "datos" / "checkpoints.sqlite"  # backend/datos/
+RUTA_CHECKPOINTS = config.ruta_checkpoints()   # RUTA_CHECKPOINTS en backend/.env (por defecto backend/datos/)
 
 # Una operación en estos estados ya no espera nada: la fase puede terminar.
 ESTADOS_RESUELTOS = {

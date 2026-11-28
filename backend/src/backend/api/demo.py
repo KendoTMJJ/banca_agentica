@@ -6,20 +6,20 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from backend.api.dependencias import BeloDep, Flujo, FlujoDep, log
-from backend.core.bitacora import registrar_evento
+from backend.api.dependencias import BeloDep, FlujoDep
+from backend.api.flujo_ingreso import RespuestaIngreso, iniciar_flujo_de_ingreso
+from backend.api.ingresos import monedas_de_ingreso, revisar_ingresos
 from backend.core.db import reiniciar_bd
-from backend.core.ingresos import obtener_ingreso, registrar_ingreso
-from backend.core.modelos import Ingreso, Moneda, validar_monto
+from backend.core.ingresos import obtener_ingreso, obtener_ingreso_por_referencia
+from backend.core.modelos import Moneda, validar_monto
 
 router = APIRouter(prefix="/demo", tags=["demo"])
 
 
 class IngresoDemo(BaseModel):
-    cliente: str = Field(min_length=1, max_length=100)
+    cliente: str = Field(min_length=1, max_length=100)     # quien envía: dato externo, nunca se interpreta
     monto: Decimal
     moneda: Moneda = Moneda.USD
-    descripcion: str = Field(default="", max_length=300)   # dato externo: se guarda, nunca se interpreta
 
     @field_validator("monto", mode="before")
     @classmethod
@@ -34,44 +34,30 @@ class IngresoDemo(BaseModel):
         return validar_monto(valor)
 
 
-class RespuestaIngreso(BaseModel):
-    ingreso_id: str
-    thread_id: str | None     # None si el flujo falló: el ingreso ya quedó registrado y se reintenta con /procesar
-    flujo_provisional: bool   # True mientras el grafo de agentes no esté conectado
-    aviso: str | None = None
-
-
-def _iniciar_flujo(flujo: Flujo, ingreso: Ingreso) -> RespuestaIngreso:
-    """El dinero ya entró: si el flujo falla, se registra y se responde igual, para que nadie
-    reintente la acreditación (eso sí duplicaría el ingreso)."""
-    evento = {
-        "tipo": "ingreso", "ingreso_id": ingreso.id, "cliente": ingreso.cliente,
-        "monto": str(ingreso.monto), "moneda": ingreso.moneda.value, "descripcion": ingreso.descripcion,
-    }
-    provisional = getattr(flujo, "provisional", False)
-    try:
-        thread_id = flujo.iniciar(evento)
-    except Exception as error:  # noqa: BLE001 - el ingreso ya está registrado; el flujo se reintenta aparte
-        log.exception("No se pudo iniciar el flujo del ingreso %s", ingreso.id)
-        registrar_evento(ingreso.id, "error", f"No se pudo iniciar el flujo del ingreso: {type(error).__name__}")
-        return RespuestaIngreso(ingreso_id=ingreso.id, thread_id=None, flujo_provisional=provisional,
-                                aviso=f"El ingreso quedó registrado, pero el flujo falló. "
-                                      f"Reintenta con POST /demo/ingreso/{ingreso.id}/procesar")
-    return RespuestaIngreso(ingreso_id=ingreso.id, thread_id=thread_id, flujo_provisional=provisional)
-
-
 @router.post("/ingreso", response_model=RespuestaIngreso)
 def llega_un_ingreso(cuerpo: IngresoDemo, belo: BeloDep, flujo: FlujoDep):
-    """Llega un pago de un cliente: Belo lo acredita, el núcleo lo registra y arranca el flujo de agentes.
+    """Llega un depósito al simulador y se detecta igual que con Belo real (misma revisión).
 
-    No es idempotente (cada llamada es un pago nuevo): no reintentes esta llamada si el flujo falló.
+    No es idempotente (cada llamada es un depósito nuevo): no reintentes esta llamada si el flujo
+    falló; usa /procesar. Con Belo real no existe: el depósito lo hace una persona de verdad.
     """
+    if not hasattr(belo, "simular_deposito"):
+        raise HTTPException(status_code=501, detail="Con Belo real el ingreso llega como depósito: "
+                                                    "deposita en la cuenta y usa POST /ingresos/revisar")
+    if cuerpo.moneda.value not in monedas_de_ingreso():
+        raise HTTPException(status_code=400, detail="Solo un depósito en dólares (USD o USDC) cuenta como ingreso")
     try:
-        belo.simular_ingreso(cuerpo.cliente, str(cuerpo.monto), cuerpo.moneda.value, cuerpo.descripcion)
+        id_deposito = belo.simular_deposito(str(cuerpo.monto), cuerpo.moneda.value, cuerpo.cliente)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    ingreso = registrar_ingreso(cuerpo.monto, cuerpo.moneda, cuerpo.cliente, cuerpo.descripcion)
-    return _iniciar_flujo(flujo, ingreso)
+    resultado = revisar_ingresos(belo, flujo)
+    ingreso = obtener_ingreso_por_referencia(id_deposito)
+    if ingreso is None:
+        raise HTTPException(status_code=500, detail="El depósito no se pudo registrar como ingreso")
+    respuesta = next((r for r in resultado.nuevos if r.ingreso_id == ingreso.id), None)
+    # Si no está entre los nuevos, lo detectó otra revisión al mismo tiempo (el vigía): se informa igual.
+    return respuesta or RespuestaIngreso(ingreso_id=ingreso.id, thread_id=f"ingreso_{ingreso.id}",
+                                         flujo_provisional=getattr(flujo, "provisional", False))
 
 
 @router.post("/ingreso/{ingreso_id}/procesar", response_model=RespuestaIngreso)
@@ -81,15 +67,20 @@ def procesar_ingreso(ingreso_id: str, flujo: FlujoDep):
     ingreso = obtener_ingreso(ingreso_id)
     if ingreso is None:
         raise HTTPException(status_code=404, detail=f"No existe el ingreso {ingreso_id}")
-    return _iniciar_flujo(flujo, ingreso)
+    return iniciar_flujo_de_ingreso(flujo, ingreso)
 
 
 @router.post("/reiniciar")
 def reiniciar(belo: BeloDep, flujo: FlujoDep):
-    """Vuelve al estado inicial: saldos de la semilla, base vacía (reglas por defecto) y sin flujos."""
-    belo.reiniciar_demo()
+    """Vuelve al estado inicial de NUESTRO sistema: base vacía (reglas por defecto) y sin flujos.
+
+    Con Belo real los saldos no se tocan (son de verdad). Con el simulador, vuelven a la semilla.
+    """
+    saldos_reiniciados = hasattr(belo, "reiniciar_demo")
+    if saldos_reiniciados:
+        belo.reiniciar_demo()
     reiniciar_bd()
-    return {"ok": True, "flujos_borrados": flujo.reiniciar()}
+    return {"ok": True, "flujos_borrados": flujo.reiniciar(), "saldos_reiniciados": saldos_reiniciados}
 
 
 class CobroTarjetaDemo(BaseModel):
@@ -120,3 +111,39 @@ def configurar_fallas(cuerpo: FallaDemo, belo: BeloDep):
         raise HTTPException(status_code=501, detail="El cliente de Belo no permite simular fallas")
     belo.configurar_fallas(cuerpo.modo)
     return {"ok": True, "modo": cuerpo.modo}
+
+
+class AprobacionEnBelo(BaseModel):
+    aprobar: bool = True
+
+
+@router.post("/belo/aprobar/{id_transaccion}")
+def aprobar_en_belo(id_transaccion: str, cuerpo: AprobacionEnBelo, belo: BeloDep):
+    """Lo que en la realidad hace la persona en la app de Belo: aprobar o rechazar una operación."""
+    if not hasattr(belo, "simular_aprobacion"):
+        raise HTTPException(status_code=501, detail="Con Belo real se aprueba en la app de Belo")
+    try:
+        return belo.simular_aprobacion(id_transaccion, aprobar=cuerpo.aprobar)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+class DepositoEnAlcancia(BaseModel):
+    alcancia_id: str = Field(min_length=1, max_length=50)
+    monto: Decimal
+
+    @field_validator("monto")
+    @classmethod
+    def _monto_valido(cls, valor: Decimal) -> Decimal:
+        return validar_monto(valor)
+
+
+@router.post("/belo/alcancia")
+def mover_a_alcancia(cuerpo: DepositoEnAlcancia, belo: BeloDep):
+    """Lo que en la realidad hace la persona en la app: mover dinero a una alcancía."""
+    if not hasattr(belo, "simular_deposito_en_alcancia"):
+        raise HTTPException(status_code=501, detail="Con Belo real se mueve a la alcancía desde la app de Belo")
+    try:
+        return belo.simular_deposito_en_alcancia(cuerpo.alcancia_id, str(cuerpo.monto))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error

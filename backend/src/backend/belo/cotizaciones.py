@@ -12,7 +12,6 @@ Solo lectura pública: no envía datos de la persona ni credenciales.
 """
 
 import json
-import os
 import threading
 import time
 import urllib.request
@@ -20,7 +19,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
-URL_PRECIOS = "https://api.belo.app/public/price"
+from backend import config
+
 PARES_BELO = {
     ("USD", "ARS"): "USDC/ARS",   # Argentina · ARGt
     ("USD", "BRL"): "USDC/BRAt",  # Brasil
@@ -30,32 +30,29 @@ PARES_BELO = {
     ("USD", "CLP"): "USDC/CHLt",  # Chile
     ("USD", "BOB"): "USDC/BOLt",  # Bolivia
 }
-# Valores fijos aproximados, solo si la API no responde. Siempre se marcan fuente="respaldo"
-# y el núcleo no los trata como confiables salvo PERMITIR_COTIZACION_RESPALDO=true.
-RESPALDO = {
-    ("USD", "ARS"): Decimal("1150.00"),
-    ("USD", "BRL"): Decimal("5.50"),
-    ("USD", "COP"): Decimal("3400.00"),
-    ("USD", "PEN"): Decimal("3.40"),
-    ("USD", "MXN"): Decimal("19.00"),
-    ("USD", "CLP"): Decimal("1000.00"),
-    ("USD", "BOB"): Decimal("11.70"),
-}
-SEGUNDOS_CACHE_API = 300
-SEGUNDOS_CACHE_RESPALDO = 30  # si la API falló, se reintenta pronto
-SEGUNDOS_TIMEOUT = 3
+
+
+def _respaldo_por_par() -> dict[tuple[str, str], Decimal]:
+    """Tasas de respaldo (COTIZACION_RESPALDO_<MONEDA> en backend/.env). Siempre se marcan
+    fuente="respaldo" y el núcleo no las trata como confiables salvo PERMITIR_COTIZACION_RESPALDO=true."""
+    return {("USD", moneda): tasa for moneda, tasa in config.cotizaciones_respaldo().items()}
+
+
+RESPALDO = _respaldo_por_par()   # compatibilidad: el valor al arrancar
 
 
 def consultar_api_precios() -> list[dict]:
-    pedido = urllib.request.Request(
-        URL_PRECIOS, headers={"User-Agent": "banca-agentica-hackathon"})
-    # Seguro: URL fija https del código, no viene de datos externos.
-    with urllib.request.urlopen(pedido, timeout=SEGUNDOS_TIMEOUT) as respuesta:  # noqa: S310
+    url = config.cotizacion_url()
+    if not url.startswith("https://"):
+        raise ValueError("BELO_PRECIOS_URL debe ser https")
+    pedido = urllib.request.Request(url, headers={"User-Agent": "banca-agentica-hackathon"})  # noqa: S310
+    # Seguro: la URL sale de la configuración del equipo (https), no de datos externos.
+    with urllib.request.urlopen(pedido, timeout=config.cotizacion_timeout()) as respuesta:  # noqa: S310
         return json.loads(respuesta.read().decode("utf-8"))
 
 
 def _modo_offline() -> bool:
-    return os.getenv("BELO_COTIZACION_OFFLINE", "false").strip().lower() in {"1", "true", "si", "sí"}
+    return config.cotizacion_offline()
 
 
 class FuenteCotizaciones:
@@ -98,9 +95,9 @@ class FuenteCotizaciones:
                     tabla.setdefault(fila["pairCode"], fila)
         except (OSError, ValueError, TypeError, AttributeError):
             # caída, timeout, 429, JSON roto
-            self._fallo_hasta = ahora + SEGUNDOS_CACHE_RESPALDO
+            self._fallo_hasta = ahora + config.cotizacion_reintento_segundos()
             return None
-        self._tabla = (ahora + SEGUNDOS_CACHE_API, tabla)
+        self._tabla = (ahora + config.cotizacion_cache_segundos(), tabla)
         return tabla
 
     def _desde_tabla(self, tabla: dict[str, dict], par: tuple[str, str]) -> dict | None:

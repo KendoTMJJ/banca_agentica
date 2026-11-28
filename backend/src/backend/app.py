@@ -1,24 +1,18 @@
 """API de la banca agéntica.
 
-Correr (desde backend/):  uv run uvicorn backend.app:app --reload --app-dir src
-Documentación interactiva: http://127.0.0.1:8000/docs
+Correr (desde backend/):  uv run backend      (host, puerto y recarga salen de backend/.env)
+Documentación interactiva: http://<API_HOST>:<API_PUERTO>/docs
 """
 
-import os
 from contextlib import asynccontextmanager
-from pathlib import Path
-
-from dotenv import load_dotenv
-
-# Antes de importar los agentes: leen MODELO_LLM, LLM_TIMEOUT… del entorno. No pisa lo ya exportado.
-# Las pruebas lo apagan (tests/conftest.py) para no usar claves reales.
-if os.getenv("BANCA_CARGAR_ENV", "true").lower() != "false":
-    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import consultas, demo, explicaciones, flujos, operaciones
+from backend import (
+    config,  # primero: carga backend/.env antes que cualquier otro módulo
+)
+from backend.api import consultas, demo, explicaciones, flujos, ingresos, operaciones
 from backend.api import dependencias as deps
 from backend.api.errores import registrar_manejadores
 from backend.core.db import inicializar_bd
@@ -33,7 +27,16 @@ async def ciclo_de_vida(_: FastAPI):
         recuperar_al_arrancar(deps.obtener_cliente_belo())
     except Exception:  # noqa: BLE001 - sin Belo igual se puede consultar; se reintenta al reconciliar
         deps.log.exception("No se pudo completar la recuperación al arrancar")
+    # Con Belo real, un vigía revisa los depósitos cada N segundos (BELO_REVISAR_INGRESOS_SEGUNDOS; 0 = apagado).
+    vigia = None
+    segundos = config.belo_revisar_ingresos_segundos()
+    if segundos > 0 and hasattr(deps.obtener_cliente_belo(), "obtener_movimientos"):
+        vigia = ingresos.Vigia(deps.obtener_cliente_belo,
+                               deps.obtener_flujo, segundos)
+        vigia.iniciar()
     yield
+    if vigia is not None:
+        vigia.detener()
 
 
 app = FastAPI(
@@ -44,20 +47,9 @@ app = FastAPI(
     lifespan=ciclo_de_vida,
 )
 
-ORIGENES_POR_DEFECTO = ("http://localhost:5173",)   # Vite en desarrollo
-
-
 def origenes_cors() -> list[str]:
-    """Orígenes del frontend que pueden llamar a la API (CORS_ORIGENES, separados por coma).
-
-    Nunca "*": cualquier página abierta en el navegador podría aprobar operaciones en la API local.
-    """
-    texto = os.getenv("CORS_ORIGENES", "")
-    origenes = [o.strip().rstrip("/") for o in texto.split(",") if o.strip()]
-    validos = [o for o in origenes if o != "*" and o.startswith(("http://", "https://"))]
-    if len(validos) != len(origenes):
-        deps.log.warning("CORS_ORIGENES tiene valores inválidos (se ignoran): solo orígenes http(s), nunca '*'")
-    return validos or list(ORIGENES_POR_DEFECTO)
+    """Orígenes del frontend que pueden llamar a la API (CORS_ORIGENES en backend/.env, nunca "*")."""
+    return config.origenes_cors()
 
 
 app.add_middleware(
@@ -71,6 +63,7 @@ app.include_router(operaciones.router)
 app.include_router(consultas.router)
 app.include_router(flujos.router)
 app.include_router(explicaciones.router)
+app.include_router(ingresos.router)
 app.include_router(demo.router)
 
 

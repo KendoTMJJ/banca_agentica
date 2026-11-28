@@ -1,241 +1,283 @@
-"""Simulador de Belo: saldos en un JSON, idempotencia por clave como un proveedor real.
+"""Simulador de Belo con la MISMA interfaz y los mismos límites que el MCP real (ver belo/cliente.py).
 
-Cada escritura guarda ``clave → (huella, resultado)``: la misma clave con los mismos datos
-devuelve el mismo resultado sin volver a mover dinero; con otros datos, ``clave_reutilizada``.
-Un error de negocio (saldo insuficiente, parámetro inválido) no queda guardado: no movió nada.
+Sirve para las pruebas automáticas y para desarrollar sin saldo real. Puede lo que puede Belo real
+y nada más: no mueve dinero a alcancías, no congela tarjetas y nada se ejecuta sin que la persona
+lo apruebe. Lo que en la realidad hace la persona tiene un disparador ``simular_*``:
 
-Convención de cuentas (igual que ``core.modelos.cuenta_operativa``): ``cuenta_<moneda>``;
-el ahorro en USDC vive en ``rendimiento_usdc``. Sin lógica de negocio: eso es del núcleo.
+- ``simular_deposito``: llega dinero a la cuenta (lo detecta POST /ingresos/revisar).
+- ``simular_aprobacion``: la persona aprueba o rechaza en la app de Belo.
+- ``simular_deposito_en_alcancia``: la persona mueve dinero a una alcancía.
+
+El estado vive en ``backend/datos/belo_estado.json`` (escritura atómica).
 """
 
-import hashlib
 import json
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from pathlib import Path
+from uuid import uuid4
 
-from backend.belo.cliente import ErrorBeloNoDisponible
+from backend import config
+from backend.belo.cliente import (
+    TIPOS_DE_DESTINO,
+    ErrorBeloNoDisponible,
+    ErrorBeloRechazo,
+    consulta_para_reconciliar,
+)
 from backend.belo.cotizaciones import fuente_cotizaciones
 
 SEMILLA = Path(__file__).with_name("datos_semilla.json")
-ESTADO = Path(__file__).resolve().parents[3] / "datos" / "belo_estado.json"  # backend/datos/
+ESTADO = config.simulador_ruta_estado()   # SIMULADOR_RUTA_ESTADO en backend/.env
+VERSION = 2
 DOS_DECIMALES = Decimal("0.01")
-CUENTA_RENDIMIENTO = "rendimiento_usdc"
+SIN_DECIMALES = {"CLP", "COP"}             # en Belo, pesos chilenos y colombianos van sin decimales
+MONEDAS_DOLAR = {"USD", "USDC"}
 FALLAS = (None, "caida_antes", "timeout_despues")
 
 
 def _monto_valido(monto) -> Decimal | None:
-    """Como un proveedor real: positivo, finito y con máximo 2 decimales. None si no cumple.
-
-    Es una segunda barrera: el núcleo ya valida, pero el simulador no debe aceptar un
-    monto negativo (invertiría la transferencia) ni redondear en silencio.
-    """
+    """Como un proveedor real: positivo, finito y con máximo 2 decimales. None si no cumple."""
     try:
         valor = Decimal(str(monto))
         if not valor.is_finite() or valor <= 0 or valor != valor.quantize(DOS_DECIMALES):
             return None
     except (InvalidOperation, ValueError, ArithmeticError):
         return None
-    return valor.quantize(DOS_DECIMALES)  # "100" y "100.00" deben dar la misma huella
+    return valor.quantize(DOS_DECIMALES)
 
 
-def _cuenta(moneda: str) -> str | None:
-    """cuenta_<moneda>; USDC no tiene cuenta operativa (vive en rendimiento_usdc)."""
-    return None if str(moneda).upper() == "USDC" else f"cuenta_{str(moneda).lower()}"
-
-
-def _error(codigo: str) -> dict:
-    return {"ok": False, "error": codigo}
+def _redondear(valor: Decimal, moneda: str) -> Decimal:
+    """Hacia abajo (nunca acredita de más), con los decimales de la moneda en Belo."""
+    return valor.quantize(Decimal(1) if moneda in SIN_DECIMALES else DOS_DECIMALES, rounding=ROUND_DOWN)
 
 
 class ClienteBeloSimulado:
-    def __init__(self):
+    def __init__(self, reloj: Callable[[], datetime] | None = None):
         self._candado = threading.Lock()
-        self._estado = json.loads(
-            (ESTADO if ESTADO.exists() else SEMILLA).read_text("utf-8")
-        )
-        self._estado.setdefault("ejecuciones", {})   # clave_idempotencia -> {huella, resultado}
-        self._estado.setdefault("pagos", [])
-        self._falla: str | None = None               # solo en memoria: se usa una vez
+        self._reloj = reloj or (lambda: datetime.now(UTC))
+        self._falla: str | None = None
+        self._estado = self._cargar()
 
-    def _guardar(self):
+    # ---------------------------------------------------------------- estado
+
+    def _cargar(self) -> dict:
+        if ESTADO.exists():
+            estado = json.loads(ESTADO.read_text("utf-8"))
+            if estado.get("version") == VERSION:
+                return estado
+        return json.loads(SEMILLA.read_text("utf-8"))      # estado de una versión vieja: se descarta
+
+    def _guardar(self) -> None:
         ESTADO.parent.mkdir(exist_ok=True)
         temporal = ESTADO.with_suffix(".tmp")
         temporal.write_text(json.dumps(self._estado, indent=2), "utf-8")
         temporal.replace(ESTADO)
 
+    def _ahora(self) -> datetime:
+        return self._reloj()
+
+    def _cuenta(self, moneda: str) -> Decimal:
+        if moneda not in self._estado["cuentas"]:
+            raise ErrorBeloRechazo("parametro_invalido")
+        return Decimal(self._estado["cuentas"][moneda])
+
+    def _mover(self, moneda: str, cambio: Decimal) -> None:
+        self._estado["cuentas"][moneda] = str(self._cuenta(moneda) + cambio)
+
+    def _transaccion(self, id_transaccion: str) -> dict:
+        tx = self._estado["transacciones"].get(id_transaccion)
+        if tx is None:
+            raise ErrorBeloRechazo("no_encontrada")
+        return tx
+
+    def _vigente(self, tx: dict) -> dict:
+        """Vence lo que esperaba la aprobación y liquida lo aprobado (Belo liquida en segundo plano)."""
+        ahora = self._ahora()
+        if tx["estado"] == "esperando_aprobacion" and ahora > datetime.fromisoformat(tx["vence_aprobacion"]):
+            tx.update(estado="fallida", aprobacion="vencida")
+        elif tx["estado"] == "procesando":
+            tx["estado"] = "completada"
+        return tx
+
+    @staticmethod
+    def _publica(tx: dict) -> dict:
+        return dict(tx)
+
+    def _fallar_antes(self) -> None:
+        if self._falla == "caida_antes":
+            self._falla = None
+            raise ErrorBeloNoDisponible("Belo no respondió (falla simulada antes de procesar)")
+
+    def _fallar_despues(self) -> None:
+        if self._falla == "timeout_despues":
+            self._falla = None
+            raise ErrorBeloNoDisponible("Belo procesó pero la respuesta no llegó (falla simulada)")
+
     # ---------------------------------------------------------------- lecturas
 
-    def obtener_saldos(self):
+    def obtener_saldos(self) -> list[dict]:
         with self._candado:
-            return [{"cuenta": c, **d} for c, d in self._estado["cuentas"].items()]
+            return [{"cuenta": f"cuenta_{m.lower()}", "moneda": m, "disponible": v}
+                    for m, v in self._estado["cuentas"].items()]
+
+    def obtener_rendimientos(self) -> dict[str, str]:
+        return dict(self._estado.get("rendimientos", {}))
 
     def obtener_cotizacion(self, de, a):
         """Cotización real de la API pública de Belo; si falla, respaldo con fuente="respaldo"."""
         return fuente_cotizaciones.obtener(de, a)
 
-    def consultar_operacion(self, clave):
-        """Para la reconciliación: ¿Belo procesó esta clave?"""
+    def obtener_alcancias(self, moneda: str | None = None) -> list[dict]:
         with self._candado:
-            previa = self._estado["ejecuciones"].get(clave)
-        if previa:
-            return {"encontrada": True, "estado": "completada", "resultado": previa["resultado"]}
-        return {"encontrada": False}
+            return [{"id": id_, **datos} for id_, datos in self._estado["alcancias"].items()
+                    if moneda is None or datos["moneda"] == moneda]
 
-    # ---------------------------------------------------------------- escrituras
-
-    def _una_vez(self, clave, datos: list, aplicar) -> dict:
-        """Ejecuta ``aplicar(cuentas)`` una sola vez por clave. ``aplicar`` no toca nada si falla."""
-        if not isinstance(clave, str) or not clave:
-            return _error("parametro_invalido")
-        huella = hashlib.sha256(json.dumps(datos, sort_keys=True).encode()).hexdigest()
+    def obtener_movimientos(self, desde: str | None = None, tipo: str | None = None, limite: int = 50) -> list[dict]:
+        """Como Belo: solo lo confirmado (una cotización nunca confirmada no aparece), más nuevo primero."""
+        limite = max(1, min(limite, 100))
         with self._candado:
-            if self._falla == "caida_antes":
-                self._falla = None
-                raise ErrorBeloNoDisponible("Belo no respondió (falla simulada antes de procesar)")
-            previa = self._estado["ejecuciones"].get(clave)
-            if previa:
-                if previa["huella"] != huella:
-                    return _error("clave_reutilizada")
-                return previa["resultado"]  # misma operación: no se ejecuta de nuevo
-            resultado = aplicar(self._estado["cuentas"])
-            if not resultado.get("ok"):
-                return resultado
-            resultado = {"ok": True, "referencia_externa": f"belo_{clave}", **resultado}
-            self._estado["ejecuciones"][clave] = {"huella": huella, "resultado": resultado}
+            movimientos = [self._publica(self._vigente(tx)) for tx in self._estado["transacciones"].values()
+                           if tx["estado"] != "cotizada"]
+        if desde:
+            movimientos = [m for m in movimientos if m["fecha"] >= datetime.fromisoformat(desde).astimezone(UTC).isoformat()]
+        if tipo:
+            movimientos = [m for m in movimientos if m["tipo"] == tipo]
+        return sorted(movimientos, key=lambda m: m["fecha"], reverse=True)[:limite]
+
+    def obtener_transaccion(self, id_transaccion: str) -> dict:
+        with self._candado:
+            tx = self._vigente(self._transaccion(id_transaccion))
             self._guardar()
-            if self._falla == "timeout_despues":
-                self._falla = None
-                raise ErrorBeloNoDisponible("Belo procesó pero la respuesta no llegó (falla simulada)")
-            return resultado
+            return self._publica(tx)
 
-    @staticmethod
-    def _transferir(cuentas, origen, destino, valor: Decimal, recibido: Decimal | None = None) -> dict | None:
-        """Mueve dinero entre cuentas existentes. Devuelve un error, o None si se movió."""
-        if origen not in cuentas or (destino is not None and destino not in cuentas):
-            return _error("parametro_invalido")
-        saldo = Decimal(cuentas[origen]["disponible"])
-        if saldo < valor:
-            return _error("saldo_insuficiente")
-        cuentas[origen]["disponible"] = str(saldo - valor)
-        if destino is not None:
-            entra = valor if recibido is None else recibido
-            cuentas[destino]["disponible"] = str(Decimal(cuentas[destino]["disponible"]) + entra)
-        return None
+    def consultar_operacion(self, clave: str) -> dict:
+        """Para la reconciliación: la clave es el id de la transacción cotizada."""
+        try:
+            return consulta_para_reconciliar(self.obtener_transaccion(clave))
+        except ErrorBeloRechazo:
+            return {"encontrada": False}
 
-    def mover_entre_cuentas(self, origen, destino, monto, moneda, clave_idempotencia):
+    # ---------------------------------------------------------------- escrituras en dos pasos
+
+    def _nueva(self, **datos) -> dict:
+        ahora = self._ahora()
+        tx = {"id": str(uuid4()), "estado": "cotizada", "aprobacion": None, "fecha": ahora.isoformat(),
+              "entrante": False, "contraparte": None, "comision": "0.00",
+              "vence": (ahora + config.simulador_vigencia_cotizacion()).isoformat(), **datos}
+        self._estado["transacciones"][tx["id"]] = tx
+        self._guardar()
+        return self._publica(tx)
+
+    def cotizar_conversion(self, de: str, a: str, monto: str) -> dict:
+        """Dólares (USD o USDC) → moneda local, a la cotización vigente. No mueve nada."""
+        valor = _monto_valido(monto)
+        if valor is None or de not in MONEDAS_DOLAR or a in MONEDAS_DOLAR:
+            raise ErrorBeloRechazo("parametro_invalido")
+        try:
+            tasa = Decimal(str(fuente_cotizaciones.obtener("USD", a)["tasa"]))   # fuera del candado: red
+        except (ValueError, KeyError, TypeError, ArithmeticError) as error:
+            raise ErrorBeloRechazo("parametro_invalido") from error
+        with self._candado:
+            self._fallar_antes()
+            self._cuenta(a)
+            return self._nueva(tipo="conversion", moneda=de, monto=str(valor), moneda_destino=a,
+                               monto_destino=str(_redondear(valor * tasa, a)), precio=str(tasa))
+
+    def cotizar_transferencia(self, destino: str, tipo_destino: str, monto: str, moneda: str) -> dict:
+        """A un alias, CBU, CVU, belotag o mail. No mueve nada."""
+        valor = _monto_valido(monto)
+        if (valor is None or tipo_destino not in TIPOS_DE_DESTINO or not isinstance(destino, str)
+                or not destino.strip() or len(destino) > 100):
+            raise ErrorBeloRechazo("parametro_invalido")
+        with self._candado:
+            self._fallar_antes()
+            self._cuenta(moneda)
+            return self._nueva(tipo="transferencia", moneda=moneda, monto=str(valor),
+                               destino=destino.strip(), tipo_destino=tipo_destino)
+
+    def confirmar_operacion(self, id_transaccion: str, tipo: str) -> dict:
+        """Belo le pide a la persona que la apruebe. Idempotente: confirmar dos veces no duplica."""
+        with self._candado:
+            self._fallar_antes()
+            tx = self._transaccion(id_transaccion)
+            if tx["tipo"] != tipo:
+                raise ErrorBeloRechazo("parametro_invalido")
+            if tx["estado"] != "cotizada":
+                return self._publica(self._vigente(tx))
+            ahora = self._ahora()
+            if ahora > datetime.fromisoformat(tx["vence"]):
+                raise ErrorBeloRechazo("cotizacion_vencida")
+            tx.update(estado="esperando_aprobacion", aprobacion="esperando",
+                      vence_aprobacion=(ahora + config.simulador_vigencia_aprobacion()).isoformat(),
+                      link=f"{config.simulador_url_aprobacion()}/{tx['id']}")
+            self._guardar()
+            self._fallar_despues()
+            return self._publica(tx)
+
+    # ---------------------------------------------------------------- lo que hace la persona (demo)
+
+    def simular_aprobacion(self, id_transaccion: str, aprobar: bool = True) -> dict:
+        """La persona aprueba o rechaza en la app de Belo. Aprobada sin saldo: fallida, sin mover nada."""
+        with self._candado:
+            tx = self._vigente(self._transaccion(id_transaccion))
+            if tx["estado"] != "esperando_aprobacion":
+                raise ValueError(f"La transacción está en '{tx['estado']}': no espera aprobación")
+            if not aprobar:
+                tx.update(estado="fallida", aprobacion="rechazada")
+            else:
+                monto = Decimal(tx["monto"])
+                if self._cuenta(tx["moneda"]) < monto:
+                    tx.update(estado="fallida", aprobacion="aprobada", motivo="saldo_insuficiente")
+                else:
+                    self._mover(tx["moneda"], -monto)
+                    if tx["tipo"] == "conversion":
+                        self._mover(tx["moneda_destino"], Decimal(tx["monto_destino"]))
+                    tx.update(estado="procesando", aprobacion="aprobada")   # se liquida en la próxima lectura
+            self._guardar()
+            return self._publica(tx)
+
+    def simular_deposito(self, monto: str, moneda: str = "USD", de: str = "Estudio Norte") -> str:
+        """Llega dinero a la cuenta. Devuelve el id de la transacción (como el ledger de Belo)."""
         valor = _monto_valido(monto)
         if valor is None:
-            return _error("parametro_invalido")
+            raise ValueError(f"Monto de depósito inválido: {monto}")
+        with self._candado:
+            if moneda not in self._estado["cuentas"]:
+                raise ValueError(f"Moneda no soportada: {moneda}")
+            self._mover(moneda, valor)
+            tx = {"id": str(uuid4()), "tipo": "deposito", "estado": "completada", "aprobacion": None,
+                  "fecha": self._ahora().isoformat(), "moneda": moneda, "monto": str(valor),
+                  "entrante": True, "contraparte": str(de)[:100]}
+            self._estado["transacciones"][tx["id"]] = tx
+            self._guardar()
+            return tx["id"]
 
-        def aplicar(cuentas):
-            if origen in cuentas and destino in cuentas and not (
-                cuentas[origen]["moneda"] == cuentas[destino]["moneda"] == moneda
-            ):
-                return _error("parametro_invalido")  # entre monedas distintas: convertir_moneda
-            return self._transferir(cuentas, origen, destino, valor) or {"ok": True}
-
-        # Huella sin el nombre del método: compatible con lo ya guardado en belo_estado.json.
-        return self._una_vez(clave_idempotencia, [origen, destino, str(valor), moneda], aplicar)
-
-    def mover_a_rendimiento(self, monto, moneda, clave_idempotencia):
-        """USD → USDC 1:1, de cuenta_usd a rendimiento_usdc."""
+    def simular_deposito_en_alcancia(self, alcancia_id: str, monto: str) -> dict:
+        """La persona mueve dinero de su saldo a una alcancía (el MCP no puede hacerlo)."""
         valor = _monto_valido(monto)
-        if valor is None or moneda != "USD":
-            return _error("parametro_invalido")
+        with self._candado:
+            alcancia = self._estado["alcancias"].get(str(alcancia_id))
+            if alcancia is None or valor is None:
+                raise ValueError("Alcancía o monto inválido")
+            if self._cuenta(alcancia["moneda"]) < valor:
+                raise ValueError("Saldo insuficiente para mover a la alcancía")
+            self._mover(alcancia["moneda"], -valor)
+            alcancia["saldo"] = str(Decimal(alcancia["saldo"]) + valor)
+            self._guardar()
+            return {"id": str(alcancia_id), **alcancia}
 
-        def aplicar(cuentas):
-            return self._transferir(cuentas, "cuenta_usd", CUENTA_RENDIMIENTO, valor) or {"ok": True}
-
-        return self._una_vez(clave_idempotencia, ["mover_a_rendimiento", str(valor), moneda], aplicar)
-
-    def convertir_moneda(self, de, a, monto, clave_idempotencia):
-        """USD → moneda local, a la cotización vigente (bid). Devuelve tasa, monto_recibido y fuente.
-
-        Crea la cuenta de destino si no existía (p. ej. cuenta_cop tras un cambio de país).
-        """
-        valor = _monto_valido(monto)
-        destino = _cuenta(a)
-        if valor is None or de != "USD" or destino is None or a == de:
-            return _error("parametro_invalido")
-        try:
-            cotizacion = fuente_cotizaciones.obtener(de, a)   # fuera del candado: puede ir a la red
-            tasa = Decimal(str(cotizacion["tasa"]))
-            if not tasa.is_finite() or tasa <= 0:
-                return _error("parametro_invalido")
-        except (ValueError, KeyError, TypeError, ArithmeticError):
-            return _error("parametro_invalido")
-        recibido = (valor * tasa).quantize(DOS_DECIMALES, rounding=ROUND_DOWN)  # nunca acredita de más
-
-        def aplicar(cuentas):
-            cuentas.setdefault(destino, {"moneda": a, "disponible": "0.00"})
-            error = self._transferir(cuentas, "cuenta_usd", destino, valor, recibido)
-            if error:
-                return error
-            return {"ok": True, "tasa": str(tasa), "monto_recibido": str(recibido),
-                    "fuente": cotizacion.get("fuente", "respaldo")}
-
-        return self._una_vez(clave_idempotencia, ["convertir_moneda", de, a, str(valor)], aplicar)
-
-    def enviar_pago(self, destino, monto, moneda, concepto, clave_idempotencia):
-        """Paga a un comercio desde cuenta_<moneda>. El concepto se guarda como dato, nunca se interpreta."""
-        valor = _monto_valido(monto)
-        origen = _cuenta(moneda)
-        if valor is None or origen is None or not isinstance(destino, str) or not destino.strip():
-            return _error("parametro_invalido")
-
-        def aplicar(cuentas):
-            error = self._transferir(cuentas, origen, None, valor)
-            if error:
-                return error
-            self._estado["pagos"].append({
-                "destino": destino[:100], "monto": str(valor), "moneda": moneda,
-                "concepto": str(concepto or "")[:200], "clave": clave_idempotencia,
-                "fecha": datetime.now(UTC).isoformat(),
-            })
-            return {"ok": True}
-
-        return self._una_vez(clave_idempotencia, ["enviar_pago", destino, str(valor), moneda], aplicar)
-
-    def congelar_tarjeta(self, id_tarjeta, motivo, clave_idempotencia):
-        """Congela la tarjeta. Si ya estaba congelada, igual responde ok (el estado pedido ya se cumple)."""
-        def aplicar(_cuentas):
-            tarjetas = self._estado.setdefault("tarjetas", {})   # dentro del candado
-            if id_tarjeta not in tarjetas:
-                return _error("parametro_invalido")
-            ya_estaba = tarjetas[id_tarjeta].get("estado") == "congelada"
-            tarjetas[id_tarjeta]["estado"] = "congelada"
-            return {"ok": True, "ya_estaba_congelada": ya_estaba}
-
-        # El motivo no entra en la huella: es texto explicativo, no cambia la operación.
-        return self._una_vez(clave_idempotencia, ["congelar_tarjeta", id_tarjeta], aplicar)
-
-    # ---------------------------------------------------------------- demo
-
-    def configurar_fallas(self, modo: str | None):
-        """La próxima escritura falla: "caida_antes" (no procesa) o "timeout_despues" (procesa y no responde)."""
+    def configurar_fallas(self, modo: str | None) -> None:
+        """La próxima cotización o confirmación falla: "caida_antes" o "timeout_despues"."""
         if modo not in FALLAS:
             raise ValueError(f"Modo de falla desconocido: {modo}. Opciones: {FALLAS}")
         with self._candado:
             self._falla = modo
 
-    def simular_ingreso(self, cliente, monto, moneda, descripcion=""):
-        """Disparador de la demo. Lanza ValueError ante un monto inválido o una moneda no soportada."""
-        valor = _monto_valido(monto)
-        if valor is None:
-            raise ValueError(f"Monto de ingreso inválido: {monto}")
-        if moneda != "USD":
-            raise ValueError("Por ahora el simulador solo acredita ingresos en USD (cuenta_usd)")
-        with self._candado:
-            cuenta = self._estado["cuentas"]["cuenta_usd"]
-            cuenta["disponible"] = str(Decimal(cuenta["disponible"]) + valor)
-            self._guardar()
-
-    def reiniciar_demo(self):
+    def reiniciar_demo(self) -> None:
         with self._candado:
             self._estado = json.loads(SEMILLA.read_text("utf-8"))
-            self._estado["ejecuciones"] = {}
-            self._estado["pagos"] = []
             self._falla = None
             self._guardar()
+

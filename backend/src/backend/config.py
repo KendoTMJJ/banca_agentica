@@ -1,0 +1,335 @@
+"""Configuración del backend: TODO lo configurable sale de aquí, leído de ``backend/.env``.
+
+- Al importarse carga ``backend/.env`` (sin pisar lo que ya esté exportado). Las pruebas lo apagan
+  con BANCA_CARGAR_ENV=false para no usar claves reales.
+- Cada función lee la variable en el momento: un cambio en el entorno se ve al instante.
+- Un valor inválido no rompe nada: se usa el valor por defecto y queda un aviso en el log.
+- Los valores por defecto de abajo son los mismos que documenta ``backend/.env.example``.
+
+Lo que NO es configuración y por eso no está aquí:
+- El mandato de la persona (porcentajes, límites, gastos fijos): vive en la base y se cambia con
+  ``PUT /reglas``.
+- Los códigos de Belo (USDT, ARGt…) y sus pares: son parte del contrato con la API de Belo.
+"""
+
+import logging
+import math
+import os
+import re
+from datetime import timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+log = logging.getLogger("backend.config")
+
+RAIZ_BACKEND = Path(__file__).resolve().parents[2]          # .../backend
+ARCHIVO_ENV = RAIZ_BACKEND / ".env"
+
+if os.getenv("BANCA_CARGAR_ENV", "true").strip().lower() != "false":
+    load_dotenv(ARCHIVO_ENV)
+
+MONEDAS_LOCALES = ("ARS", "BRL", "COP", "PEN", "MXN", "CLP", "BOB")
+
+
+# ---------------------------------------------------------------- lectura con validación
+
+
+def _crudo(nombre: str) -> str | None:
+    valor = os.getenv(nombre)
+    return valor.strip() if valor and valor.strip() else None
+
+
+def _invalido(nombre: str, defecto) -> None:
+    log.warning("%s tiene un valor inválido: se usa %r", nombre, defecto)
+
+
+def texto(nombre: str, defecto: str) -> str:
+    return _crudo(nombre) or defecto
+
+
+def numero(nombre: str, defecto: float, minimo: float | None = None) -> float:
+    crudo = _crudo(nombre)
+    if crudo is None:
+        return defecto
+    try:
+        valor = float(crudo)
+    except ValueError:
+        _invalido(nombre, defecto)
+        return defecto
+    if not math.isfinite(valor) or (minimo is not None and valor < minimo):
+        _invalido(nombre, defecto)
+        return defecto
+    return valor
+
+
+def entero(nombre: str, defecto: int, minimo: int | None = None, maximo: int | None = None) -> int:
+    crudo = _crudo(nombre)
+    if crudo is None:
+        return defecto
+    try:
+        valor = int(crudo)
+    except ValueError:
+        _invalido(nombre, defecto)
+        return defecto
+    if (minimo is not None and valor < minimo) or (maximo is not None and valor > maximo):
+        _invalido(nombre, defecto)
+        return defecto
+    return valor
+
+
+def booleano(nombre: str, defecto: bool) -> bool:
+    crudo = _crudo(nombre)
+    if crudo is None:
+        return defecto
+    if crudo.lower() in {"1", "true", "si", "sí", "yes"}:
+        return True
+    if crudo.lower() in {"0", "false", "no"}:
+        return False
+    _invalido(nombre, defecto)
+    return defecto
+
+
+def lista(nombre: str, defecto: tuple[str, ...]) -> list[str]:
+    crudo = _crudo(nombre)
+    return [p.strip() for p in crudo.split(",") if p.strip()] if crudo else list(defecto)
+
+
+def ruta(nombre: str, defecto: Path) -> Path:
+    """Relativa a backend/ si no es absoluta."""
+    crudo = _crudo(nombre)
+    camino = Path(crudo) if crudo else defecto
+    return camino if camino.is_absolute() else RAIZ_BACKEND / camino
+
+
+def _decimal_positivo(nombre: str, defecto: Decimal) -> Decimal:
+    crudo = _crudo(nombre)
+    if crudo is None:
+        return defecto
+    try:
+        valor = Decimal(crudo)
+    except InvalidOperation:
+        _invalido(nombre, defecto)
+        return defecto
+    if not valor.is_finite() or valor <= 0:
+        _invalido(nombre, defecto)
+        return defecto
+    return valor
+
+
+# ---------------------------------------------------------------- general
+
+
+def zona_horaria() -> timezone:
+    """ZONA_HORARIA como desplazamiento de UTC, p. ej. "-03:00" (Argentina) o "-05:00" (Colombia).
+    Define qué es "hoy" y "este mes" para el tope diario y el presupuesto."""
+    crudo = texto("ZONA_HORARIA", "-03:00")
+    coincide = re.fullmatch(r"([+-])(\d{1,2}):?(\d{2})?", crudo)
+    if not coincide or int(coincide.group(2)) > 14:
+        _invalido("ZONA_HORARIA", "-03:00")
+        return timezone(timedelta(hours=-3))
+    signo = -1 if coincide.group(1) == "-" else 1
+    return timezone(signo * timedelta(hours=int(coincide.group(2)), minutes=int(coincide.group(3) or 0)))
+
+
+def ruta_datos() -> Path:
+    """Carpeta de datos locales (ignorada por git): base, checkpoints, simulador y token de Belo."""
+    return ruta("RUTA_DATOS", Path("datos"))
+
+
+def ruta_bd() -> Path:
+    return ruta("RUTA_BD", ruta_datos() / "banca.sqlite")
+
+
+def ruta_checkpoints() -> Path:
+    return ruta("RUTA_CHECKPOINTS", ruta_datos() / "checkpoints.sqlite")
+
+
+# ---------------------------------------------------------------- API
+
+
+def api_host() -> str:
+    """127.0.0.1 por defecto: la API no tiene autenticación, no exponerla a la red."""
+    return texto("API_HOST", "127.0.0.1")
+
+
+def api_puerto() -> int:
+    return entero("API_PUERTO", 8000, minimo=1, maximo=65535)
+
+
+def api_recargar() -> bool:
+    return booleano("API_RECARGAR", True)
+
+
+def origenes_cors() -> list[str]:
+    """Orígenes del frontend que pueden llamar a la API. Nunca "*": cualquier página abierta en el
+    navegador podría aprobar operaciones en la API local."""
+    origenes = [o.rstrip("/") for o in lista("CORS_ORIGENES", ("http://localhost:5173",))]
+    validos = [o for o in origenes if o != "*" and o.startswith(("http://", "https://"))]
+    if len(validos) != len(origenes):
+        log.warning("CORS_ORIGENES tiene valores inválidos (se ignoran): solo orígenes http(s), nunca '*'")
+    return validos or ["http://localhost:5173"]
+
+
+# ---------------------------------------------------------------- LLM
+
+
+def por_agente(nombre: str, agente: str | None) -> str | None:
+    """<NOMBRE>_<AGENTE> (p. ej. MODELO_LLM_EXPLICADOR) gana sobre <NOMBRE>. "mi agente" → MI_AGENTE."""
+    if agente:
+        sufijo = re.sub(r"\W+", "_", agente).strip("_").upper()
+        propia = _crudo(f"{nombre}_{sufijo}")
+        if propia:
+            return propia
+    return _crudo(nombre)
+
+
+def llm_timeout_por_defecto() -> float:
+    return numero("LLM_TIMEOUT", 20.0, minimo=0.001)
+
+
+def llm_reintentos() -> int:
+    """Intentos del cliente del proveedor. 1 = sin reintentos (el respaldo cubre las fallas)."""
+    return entero("LLM_REINTENTOS", 1, minimo=1, maximo=10)
+
+
+def explicador_cache() -> int:
+    """Cuántas explicaciones redactadas por IA se guardan en memoria."""
+    return entero("EXPLICADOR_CACHE", 256, minimo=0)
+
+
+# ---------------------------------------------------------------- Belo
+
+
+def belo_modo() -> str:
+    """mcp: Belo real. simulado: solo para pruebas automáticas y desarrollo sin saldo."""
+    modo = texto("BELO_MODO", "mcp").lower()
+    if modo not in {"mcp", "simulado"}:
+        _invalido("BELO_MODO", "mcp")
+        return "mcp"
+    return modo
+
+
+def belo_mcp_url() -> str:
+    return texto("BELO_MCP_URL", "https://b2b.belo.app/mcp")
+
+
+def belo_mcp_puerto_callback() -> int:
+    return entero("BELO_MCP_PUERTO_CALLBACK", 8765, minimo=1, maximo=65535)
+
+
+def belo_mcp_segundos_login() -> int:
+    return entero("BELO_MCP_SEGUNDOS_LOGIN", 300, minimo=10)
+
+
+def belo_mcp_segundos_llamada() -> float:
+    return numero("BELO_MCP_SEGUNDOS_LLAMADA", 30.0, minimo=0.001)
+
+
+def belo_archivo_tokens() -> Path:
+    return ruta("BELO_ARCHIVO_TOKENS", ruta_datos() / "belo_oauth.json")
+
+
+def belo_revisar_ingresos_segundos() -> float:
+    """Cada cuántos segundos se revisan los depósitos nuevos. 0 = solo con POST /ingresos/revisar."""
+    return numero("BELO_REVISAR_INGRESOS_SEGUNDOS", 20.0, minimo=0)
+
+
+def belo_ingresos_desde() -> str | None:
+    return _crudo("BELO_INGRESOS_DESDE")
+
+
+def belo_ingresos_margen() -> timedelta:
+    """Margen al buscar depósitos: uno pendiente que se acredita después no se pierde."""
+    return timedelta(hours=numero("BELO_INGRESOS_MARGEN_HORAS", 24.0, minimo=0))
+
+
+def belo_monedas_de_ingreso() -> set[str]:
+    return set(lista("BELO_MONEDAS_INGRESO", ("USD", "USDC")))
+
+
+# ---------------------------------------------------------------- cotización
+
+
+def cotizacion_url() -> str:
+    return texto("BELO_PRECIOS_URL", "https://api.belo.app/public/price")
+
+
+def cotizacion_cache_segundos() -> float:
+    return numero("BELO_COTIZACION_CACHE_SEGUNDOS", 300.0, minimo=0)
+
+
+def cotizacion_reintento_segundos() -> float:
+    """Si la API de precios falló, cuánto esperar antes de volver a consultarla."""
+    return numero("BELO_COTIZACION_REINTENTO_SEGUNDOS", 30.0, minimo=0)
+
+
+def cotizacion_timeout() -> float:
+    return numero("BELO_COTIZACION_TIMEOUT", 3.0, minimo=0.1)
+
+
+def cotizacion_offline() -> bool:
+    """true: usar la tasa de respaldo sin llamar a la API (demo sin internet)."""
+    return booleano("BELO_COTIZACION_OFFLINE", False)
+
+
+def permitir_cotizacion_respaldo() -> bool:
+    """true: la tasa de respaldo se trata como confiable (por defecto, lo que dependa de ella pide aprobación)."""
+    return booleano("PERMITIR_COTIZACION_RESPALDO", False)
+
+
+RESPALDO_POR_DEFECTO = {
+    "ARS": Decimal("1150.00"), "BRL": Decimal("5.50"), "COP": Decimal("3400.00"), "PEN": Decimal("3.40"),
+    "MXN": Decimal("19.00"), "CLP": Decimal("1000.00"), "BOB": Decimal("11.70"),
+}
+RANGOS_POR_DEFECTO = {
+    "ARS": (Decimal(300), Decimal(10000)), "BRL": (Decimal(2), Decimal(20)), "COP": (Decimal(1500), Decimal(10000)),
+    "PEN": (Decimal("1.5"), Decimal(10)), "MXN": (Decimal(8), Decimal(50)), "CLP": (Decimal(400), Decimal(2500)),
+    "BOB": (Decimal(5), Decimal(30)),
+}
+
+
+def cotizaciones_respaldo() -> dict[str, Decimal]:
+    """Tasa de respaldo USD → moneda local (COTIZACION_RESPALDO_<MONEDA>). Solo si la API falla,
+    siempre marcada como "respaldo"."""
+    return {m: _decimal_positivo(f"COTIZACION_RESPALDO_{m}", d) for m, d in RESPALDO_POR_DEFECTO.items()}
+
+
+def rangos_razonables() -> dict[str, tuple[Decimal, Decimal]]:
+    """Rango razonable por moneda (COTIZACION_RANGO_<MONEDA>="300-10000"). Fuera de él, la
+    cotización se considera anómala y lo que dependa de ella pide aprobación."""
+    rangos = {}
+    for moneda, defecto in RANGOS_POR_DEFECTO.items():
+        nombre = f"COTIZACION_RANGO_{moneda}"
+        crudo = _crudo(nombre)
+        rango = defecto
+        if crudo:
+            try:
+                minimo, maximo = (Decimal(p.strip()) for p in crudo.split("-", 1))
+                if not (minimo.is_finite() and maximo.is_finite() and 0 < minimo < maximo):
+                    raise InvalidOperation
+                rango = (minimo, maximo)
+            except (InvalidOperation, ValueError):
+                _invalido(nombre, f"{defecto[0]}-{defecto[1]}")
+        rangos[moneda] = rango
+    return rangos
+
+
+# ---------------------------------------------------------------- simulador
+
+
+def simulador_ruta_estado() -> Path:
+    return ruta("SIMULADOR_RUTA_ESTADO", ruta_datos() / "belo_estado.json")
+
+
+def simulador_vigencia_cotizacion() -> timedelta:
+    return timedelta(minutes=numero("SIMULADOR_VIGENCIA_COTIZACION_MINUTOS", 15.0, minimo=0.01))
+
+
+def simulador_vigencia_aprobacion() -> timedelta:
+    return timedelta(minutes=numero("SIMULADOR_VIGENCIA_APROBACION_MINUTOS", 15.0, minimo=0.01))
+
+
+def simulador_url_aprobacion() -> str:
+    return texto("SIMULADOR_URL_APROBACION", "https://belo.simulado/aprobar").rstrip("/")

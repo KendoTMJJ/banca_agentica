@@ -1,18 +1,30 @@
 {
+  "version": 2,
   "cuentas": {
-    "cuenta_usd": { "moneda": "USD", "disponible": "150.00" },
-    "cuenta_ars": { "moneda": "ARS", "disponible": "80000.00" },
-    "rendimiento_usdc": { "moneda": "USDC", "disponible": "500.00" },
-    "reserva_impuestos": { "moneda": "USD", "disponible": "0.00" }
+    "USD": "150.00",
+    "USDC": "0.00",
+    "ARS": "80000.00",
+    "BRL": "0.00",
+    "MXN": "0.00",
+    "CLP": "0",
+    "COP": "0",
+    "BOB": "0.00",
+    "PEN": "0.00"
   },
-  "cotizaciones": { "USD-ARS": "1150.00" },
-  "tarjetas": { "tj_01": { "ultimos4": "4821", "estado": "activa" } },
-  "suscripciones": [
-    {
-      "comercio": "streaming_plus",
-      "monto_habitual": "9.99",
-      "moneda": "USD",
-      "tarjeta": "tj_01"
-    }
-  ]
+  "rendimientos": {
+    "USD": "5.00%",
+    "USDC": "5.00%",
+    "ARS": "35.00%",
+    "BRL": "12.00%",
+    "MXN": "9.00%",
+    "CLP": "4.00%",
+    "COP": "8.00%",
+    "BOB": "3.00%",
+    "PEN": "5.00%"
+  },
+  "alcancias": {
+    "1": { "nombre": "Impuestos", "moneda": "USD", "saldo": "0.00", "rendimiento": "5.00%" },
+    "2": { "nombre": "Ahorro", "moneda": "USD", "saldo": "500.00", "rendimiento": "5.00%" }
+  },
+  "transacciones": {}
 }
