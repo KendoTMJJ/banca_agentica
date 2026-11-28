@@ -68,12 +68,14 @@
   --font-ui: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
 
+  --text-caption: 12px;     /* rótulos chicos, horas */
   --text-meta: 14px;        /* metadatos, en --faint */
   --text-body: 16px;
   --text-destacado: 18px;
   --text-fila: 19px;        /* explicación de cada movimiento del feed */
   --text-boton: 15px;
   --text-etiqueta: 14px;
+  --text-subheading: 24px;  /* títulos de panel lateral */
   --text-h2: 30px;          /* h2 de panel: 28–34px */
   --text-h2-grande: 34px;   /* monto de una factura */
   --text-monto: 42px;       /* montos grandes: 40–44px */
@@ -126,46 +128,6 @@
 
   /* ==== Capas ==== */
   --z-navbar: 10;
-
-  /* =====================================================================
-     PUENTE TEMPORAL: nombres del sistema anterior apuntando a los tokens
-     nuevos, para que la app no se rompa mientras se migra por partes.
-     TODO(migración belo): borrar cada alias cuando su componente se rehaga
-     (partes 2–5). Al terminar, este bloque debe quedar vacío.
-     ===================================================================== */
-  --background: var(--bg);
-  --foreground: var(--text);
-  --border: var(--line);
-  --color-void: var(--bg);
-  --color-carbon: var(--surface);
-  --color-ink: var(--text);
-  --color-bone: var(--text-2);
-  --color-ash: var(--muted);
-  --color-steel: var(--faint);
-  --color-graphite: var(--line-strong);
-  --color-hairline: var(--line);
-  --color-violet: var(--belo-light);
-  --color-violet-soft: rgba(155, 107, 255, 0.16);
-  --color-mint: var(--hecho);
-  --color-mint-soft: rgba(77, 240, 168, 0.12);
-  --color-amber: var(--espera);
-  --color-amber-soft: rgba(255, 194, 77, 0.12);
-  --color-coral: var(--alerta-texto);
-  --color-coral-soft: rgba(255, 107, 122, 0.12);
-  --font-display: var(--font-ui);
-  --font-voice: var(--font-ui);
-  --tracking-ui: normal;
-  --radius-card: var(--radio-panel);
-  --radius-pill: var(--radio-pill);
-  --radius-control: var(--radio-control);
-  --text-caption: 12px;
-  --text-label: 13px;
-  --text-body-sm: var(--text-meta);
-  --text-body-lg: var(--text-destacado);
-  --text-voice: var(--text-destacado);
-  --text-subheading: 24px;
-  --text-heading: var(--text-monto);
-  --text-display: var(--text-h1);
 }
 
 @media (max-width: 640px) {
