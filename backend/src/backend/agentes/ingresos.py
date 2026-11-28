@@ -32,9 +32,7 @@ from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.bitacora import listar_eventos, registrar_evento
 from backend.core.decision import (
-    cotizaciones_respaldo,
-    obtener_cotizaciones,
-    respaldo_todas_las_monedas,
+    tope_conversion_actual,
 )
 from backend.core.modelos import (
     TIPOS_POR_INGRESO,
@@ -54,9 +52,7 @@ from backend.core.modelos import (
 from backend.core.operaciones import guardar_operacion, obtener_por_clave
 from backend.core.reglas import (
     CUENTA_IMPUESTOS,
-    contexto_desde_base,
     obtener_reglas,
-    tope_conversion,
 )
 
 CUENTA_INGRESOS = "cuenta_usd"
@@ -319,22 +315,14 @@ def _leer_saldos(belo: LectorBelo, avisos: list[str]) -> list[Saldo]:
 def _calcular_tope(
     belo: LectorBelo, reglas: Reglas, saldos: list[Saldo], avisos: list[str]
 ) -> tuple[Decimal | None, Decimal | None, Decimal]:
-    """(tope en USD, tasa USD→local, salidas en curso de cuenta_usd) con las mismas funciones
-    que usa el motor. Tope y tasa son None si no se puede convertir."""
+    """(tope en USD, tasa USD→local, salidas en curso de cuenta_usd), calculado por el núcleo con
+    tope_conversion_actual(): el mismo cálculo que hace el motor. Tope y tasa son None si no se
+    puede convertir. Aquí solo se redactan los avisos para la persona."""
     sin_tope = None, None, Decimal(0)
     if not saldos:
         return sin_tope
-    # El núcleo nunca lanza aquí: ante Belo caído o una respuesta rota devuelve fuente="invalida".
-    # Se leen los campos por nombre para no depender del orden de la tupla.
-    cotizacion = obtener_cotizaciones(belo, reglas.moneda_local)
-    par = f"{Moneda.USD}-{reglas.moneda_local}"
-    cotizaciones = cotizacion.cotizaciones
-    if not cotizacion.confiable:
-        # Como el motor (CONTRATOS §7): sin cotización confiable la conversión se propone igual,
-        # calculada con la de respaldo, y el motor pide aprobación (conversion.sin_cotizacion).
-        # Si no se propusiera, los pagos en moneda local quedaban sin fondos y se bloqueaban.
-        cotizaciones = cotizaciones_respaldo(reglas.moneda_local)
-    tasa = cotizaciones.get(par)
+    calculo = tope_conversion_actual(reglas, saldos, belo)
+    cotizacion, tasa = calculo.cotizacion, calculo.tasa
     pedira = "propongo la conversión con la tasa de respaldo y pedirá tu aprobación"
     if cotizacion.fuente == "invalida":
         avisos.append(f"Belo no respondió la cotización o la envió con un formato inválido: {pedira}.")
@@ -343,20 +331,11 @@ def _calcular_tope(
         avisos.append(f"Solo hay cotización de respaldo ({tasa} {reglas.moneda_local} por USD): {efecto}.")
     elif not cotizacion.confiable:
         avisos.append(f"La cotización de Belo está fuera del rango razonable: {pedira}.")
-    if tasa is None:
-        return sin_tope
-    try:
-        contexto = contexto_desde_base(
-            reglas, cotizaciones, cotizacion_confiable=True,
-            # Como el motor: lo comprometido en otra moneda (cambio de país en el mes) se suma con
-            # un valor aproximado; sin esto el tope fallaba y no se proponía ninguna conversión.
-            cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
-        )
-    except ValueError:
+    if calculo.falta_cotizacion:
         avisos.append("Falta una cotización para calcular lo ya comprometido del mes.")
+    if calculo.tope is None or tasa is None:
         return sin_tope
-    salidas_usd = contexto.salidas_en_curso.get(CUENTA_INGRESOS, Decimal(0))
-    return tope_conversion(reglas, saldos, contexto, Moneda.USD), tasa, salidas_usd
+    return calculo.tope, tasa, calculo.salidas_en_curso.get(CUENTA_INGRESOS, Decimal(0))
 
 
 def _leer_plan(datos, avisos: list[str]) -> PlanIngreso | None:
