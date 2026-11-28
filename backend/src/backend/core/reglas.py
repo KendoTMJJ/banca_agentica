@@ -359,6 +359,12 @@ def obtener_reglas() -> Reglas:
     return Reglas.model_validate_json(fila["datos_json"]) if fila else Reglas()
 
 
+def mandato_configurado() -> bool:
+    """¿La persona ya guardó su mandato alguna vez? (si no, se usan los valores de la demo)."""
+    with conexion() as con:
+        return con.execute("SELECT 1 FROM reglas WHERE id = 1").fetchone() is not None
+
+
 def guardar_reglas(reglas: Reglas) -> Reglas:
     """Solo la persona cambia sus reglas (PUT /reglas). El grafo nunca debe llamar a esto."""
     with conexion() as con:

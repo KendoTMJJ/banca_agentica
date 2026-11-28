@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BloqueCobro, BloqueGastos, BloqueLimites, PanelEnPalabras } from "../../components/mandato/BloquesMandato";
 import SimulacionMandato from "../../components/mandato/SimulacionMandato";
+import { ElegirMoneda } from "../../components/mandato/TarjetasMandato";
 import Marca from "../../components/shared/Marca";
 import { useConsulta } from "../../hooks/useConsulta";
 import type { Alcancia } from "../../interfaces/cuenta/cuenta.interface";
@@ -32,9 +33,31 @@ const Icono = ({ ok }: { ok: boolean }) => (
   </svg>
 );
 
+const Flecha = () => (
+  <svg className='boton__flecha' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2.4'
+       strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
+    <path d='M5 12h14M13 6l6 6-6 6' />
+  </svg>
+);
+
 // ─── Paso 1: Conecta belo ────────────────────────────────────────────────────────────────────
 
-const PasoConectar = ({ alcancias, monedaLocal }: { alcancias: Alcancia[] | null; monedaLocal: string }) => {
+/** Lo que vale 1 USD en la moneda elegida (lo que paga belo al vender USDT). Se monta de nuevo por moneda. */
+const TasaDolar = ({ moneda }: { moneda: string }) => {
+  const cotizaciones = useConsulta(() => cuentaService.cotizaciones(moneda));
+  const usdt = cotizaciones.datos?.cotizaciones.find((c) => c.activo === "USDT");
+  if (!usdt?.vendes) return <span className='conexion-belo__tasa conexion-belo__tasa--cargando' aria-hidden='true' />;
+  return (
+    <span className='conexion-belo__tasa cifra' role='status'>
+      1 USD = {formatearMonto(usdt.vendes, moneda)}
+      {cotizaciones.datos?.fuente !== "api" && <span className='conexion-belo__tasa-nota'> · de respaldo</span>}
+    </span>
+  );
+};
+
+const PasoConectar = ({ alcancias, monedaLocal, alElegirMoneda }: {
+  alcancias: Alcancia[] | null; monedaLocal: string; alElegirMoneda: (m: string) => void;
+}) => {
   const salud = useConsulta(cuentaService.salud);
   const saldos = useConsulta(cuentaService.saldos, undefined, "No pude leer tu cuenta de belo.");
   const conectada = Boolean(saldos.datos) && !saldos.error;
@@ -55,11 +78,22 @@ const PasoConectar = ({ alcancias, monedaLocal }: { alcancias: Alcancia[] | null
         </div>
         {saldos.error && <p className='tarea__texto'>{saldos.error} Puedes seguir igual y armar tu mandato.</p>}
         {conectada && (
+          <div className='conexion-belo__moneda'>
+            <div className='conexion-belo__moneda-fila'>
+              <span className='campo-mandato__etiqueta'>¿En qué moneda vives?</span>
+              <TasaDolar key={monedaLocal} moneda={monedaLocal} />
+            </div>
+            <ElegirMoneda etiqueta='Tu moneda local' valor={monedaLocal} alCambiar={alElegirMoneda} />
+          </div>
+        )}
+        {conectada && (
           <div className='conexion-belo__datos'>
             <div className='conexion-belo__dato'><span>Dólares</span><strong className='cifra'>{usd ? formatearMonto(usd.disponible, usd.moneda) : "—"}</strong></div>
             <div className='conexion-belo__dato'>
-              <span>{describirCuenta(`cuenta_${monedaLocal.toLowerCase()}`, monedaLocal).nombre}</span>
-              <strong className='cifra'>{local ? formatearMonto(local.disponible, local.moneda) : "—"}</strong>
+              <span key={`n-${monedaLocal}`} className='conexion-belo__cambia'>{describirCuenta(`cuenta_${monedaLocal.toLowerCase()}`, monedaLocal).nombre}</span>
+              <strong key={`v-${monedaLocal}`} className='cifra conexion-belo__cambia'>
+                {local ? formatearMonto(local.disponible, local.moneda) : formatearMonto(0, monedaLocal)}
+              </strong>
             </div>
             <div className='conexion-belo__dato'>
               <span>Alcancías</span>
@@ -107,12 +141,18 @@ const PasoPrueba = ({ borrador }: { borrador: Reglas }) => {
 
 // ─── El asistente ────────────────────────────────────────────────────────────────────────────
 
-const Asistente = ({ guardadas, alcancias, errorAlcancias }: { guardadas: Reglas; alcancias: Alcancia[] | null; errorAlcancias: string | null }) => {
+const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
+  guardadas: Reglas; alcancias: Alcancia[] | null; errorAlcancias: string | null; monedaSugerida: string | null;
+}) => {
   const navegar = useNavigate();
   const { paso: pasoUrl } = useParams();
   const paso = Math.min(Math.max(Number(pasoUrl) || 1, 1), PASOS.length);
   // El borrador vive aquí mientras se recorren los pasos; solo se guarda al final.
-  const [borrador, setBorrador] = useState<Reglas>(() => structuredClone(guardadas));
+  const [borrador, setBorrador] = useState<Reglas>(() => {
+    const copia = structuredClone(guardadas);
+    if (monedaSugerida) copia.moneda_local = monedaSugerida;
+    return copia;
+  });
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,18 +201,26 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias }: { guardadas: Reglas
               </li>
             ))}
           </ol>
+          <div className='riel__progreso' role='progressbar' aria-label='Avance del asistente'
+               aria-valuemin={1} aria-valuemax={PASOS.length} aria-valuenow={paso}>
+            <svg viewBox='0 0 100 4' preserveAspectRatio='none' aria-hidden='true'>
+              <rect className='riel__progreso-fondo' width='100' height='4' rx='2' />
+              <rect className='riel__progreso-barra' width={(paso / PASOS.length) * 100} height='4' rx='2' />
+            </svg>
+          </div>
           <p className='riel__nota'>Puedes cambiar todo después, en Tu mandato.</p>
         </aside>
 
         <main className='bienvenida__contenido'>
-          <header className='bienvenida__encabezado'>
+          <header key={`titulo-${paso}`} className='bienvenida__encabezado bienvenida__aparece'>
             <h1 className='bienvenida__titulo'>{titulo}</h1>
             <p className='encabezado__bajada'>{bajada}</p>
           </header>
 
-          <div className='bienvenida__fila'>
+          <div key={`paso-${paso}`} className='bienvenida__fila bienvenida__aparece bienvenida__aparece--despues'>
             <div className='bienvenida__principal'>
-              {paso === 1 && <PasoConectar alcancias={alcancias} monedaLocal={borrador.moneda_local} />}
+              {paso === 1 && <PasoConectar alcancias={alcancias} monedaLocal={borrador.moneda_local}
+                                           alElegirMoneda={(m) => cambiar((x) => { x.moneda_local = m; })} />}
               {paso === 2 && <BloqueCobro reglas={borrador} cambiar={cambiar} alcancias={alcancias} errorAlcancias={errorAlcancias} />}
               {paso === 3 && <BloqueLimites reglas={borrador} cambiar={cambiar} />}
               {paso === 4 && <BloqueGastos reglas={borrador} cambiar={cambiar} />}
@@ -187,8 +235,8 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias }: { guardadas: Reglas
           )}
           <nav className='bienvenida__navegacion' aria-label='Navegación del asistente'>
             {paso > 1 ? <Link to={`/bienvenida/${paso - 1}`} className='boton boton--contorno'>Atrás</Link> : <span />}
-            {paso < 4 && <Link to={`/bienvenida/${paso + 1}`} className='boton boton--primario'>Seguir</Link>}
-            {paso === 4 && <Link to='/bienvenida/5' className='boton boton--primario'>Probar mi mandato</Link>}
+            {paso < 4 && <Link to={`/bienvenida/${paso + 1}`} className='boton boton--primario boton--flecha'>Seguir<Flecha /></Link>}
+            {paso === 4 && <Link to='/bienvenida/5' className='boton boton--primario boton--flecha'>Probar mi mandato<Flecha /></Link>}
             {paso === 5 && (
               <button type='button' className='boton boton--primario' disabled={guardando || alcanciasRepetidas(borrador)} onClick={() => void activar()}>
                 {guardando ? "Activando…" : "Guardar y activar mi agente"}
@@ -205,14 +253,17 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias }: { guardadas: Reglas
 const BienvenidaPage = () => {
   const guardadas = useConsulta(reglasService.obtener, undefined, "No pude cargar tu mandato.");
   const alcancias = useConsulta(cuentaService.alcancias, undefined, "No pude leer tus alcancías de belo.");
-  if (!guardadas.datos) {
+  // La moneda de la cuenta: la del mandato si ya lo guardó; si no, donde tiene más saldo en belo.
+  const cuenta = useConsulta(() => cuentaService.cotizaciones());
+  if (!guardadas.datos || (cuenta.cargando && !cuenta.datos && !cuenta.error)) {
     return (
       <div className='bienvenida'>
         {guardadas.error ? <p className='aviso aviso--error'>{guardadas.error}</p> : <div className='panel esqueleto esqueleto--alto' aria-label='Preparando tu mandato…' />}
       </div>
     );
   }
-  return <Asistente guardadas={guardadas.datos} alcancias={alcancias.datos} errorAlcancias={alcancias.error} />;
+  return <Asistente guardadas={guardadas.datos} alcancias={alcancias.datos} errorAlcancias={alcancias.error}
+                    monedaSugerida={cuenta.datos?.moneda_local ?? null} />;
 };
 
 export default BienvenidaPage;

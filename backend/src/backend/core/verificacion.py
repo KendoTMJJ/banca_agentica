@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 
 from backend.belo import ErrorBeloNoDisponible, ErrorBeloRechazo
 from backend.core.bitacora import registrar_evento
+from backend.core.ejecucion import con_precio
 from backend.core.idempotencia import gestor_idempotencia
 from backend.core.maquina_estados import transicionar
 from backend.core.modelos import EstadoOperacion, Operacion, TransicionInvalida
@@ -84,6 +85,11 @@ def verificar_confirmacion(op: Operacion, belo) -> Operacion | None:
     if estado == "completada":
         if tx.get("monto_destino"):
             resultado["monto_recibido"] = str(tx["monto_destino"])
+        if tx.get("tipo") == "conversion":
+            # La tasa final es la de la transacción completada (Belo real puede no devolver precio al cotizar).
+            resultado["cotizacion"] = con_precio({**(resultado.get("cotizacion") or {}),
+                                                  **{k: tx[k] for k in ("monto", "monto_destino", "moneda_destino", "precio")
+                                                     if tx.get(k) not in (None, "")}})
         return _cerrar(op, EstadoOperacion.EJECUTADA, "Confirmada en Belo y completada", resultado, str(id_belo))
     if estado == "fallida":
         motivo = tx.get("motivo") or tx.get("aprobacion") or "fallida_en_belo"

@@ -4,6 +4,24 @@ export interface Saldo {
   disponible: string;
 }
 
+/** Un activo en la moneda local (GET /cotizaciones), como en la app de belo. */
+export interface CotizacionActivo {
+  activo: string;               // "USDT", "ARGt"…
+  nombre: string;               // "Dólar digital"
+  vendes: string | null;        // lo que recibes al vender 1
+  compras: string | null;       // lo que pagas al comprar 1
+  diferencia_pct: string | null; // el margen de belo entre comprar y vender
+}
+
+export interface Cotizaciones {
+  moneda_local: string;
+  token: string;                // cómo la llama belo: COLt, ARGt…
+  /** "api" | "respaldo" */
+  fuente: string;
+  fecha: string;
+  cotizaciones: CotizacionActivo[];
+}
+
 export interface Cotizacion {
   par: string;
   tasa: string;

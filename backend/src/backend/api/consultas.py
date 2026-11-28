@@ -3,14 +3,15 @@
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from backend.api.dependencias import BeloDep
+from backend.belo.cotizaciones import TOKEN_LOCAL, cotizaciones_en
 from backend.core.bitacora import listar_eventos
 from backend.core.decision import obtener_cotizaciones
 from backend.core.modelos import EventoBitacora, Moneda, Reglas, Saldo
-from backend.core.reglas import guardar_reglas, obtener_reglas
+from backend.core.reglas import guardar_reglas, mandato_configurado, obtener_reglas
 
 router = APIRouter(tags=["consultas"])
 
@@ -58,6 +59,46 @@ def cotizacion(belo: BeloDep):
     return CotizacionVista(par=par, tasa=tasa, fuente=c.fuente, confiable=c.confiable, moneda_local=moneda)
 
 
+class CotizacionActivo(BaseModel):
+    activo: str                  # "USDT", "ARGt"…
+    nombre: str                  # "Dólar digital"
+    vendes: str | None           # lo que recibes al vender 1 activo, en la moneda local
+    compras: str | None          # lo que pagas al comprar 1 activo
+    diferencia_pct: str | None   # cuánto más caro se compra que se vende (el margen de Belo)
+
+
+class CotizacionesVista(BaseModel):
+    moneda_local: Moneda
+    token: str                   # cómo la llama Belo: COLt, ARGt…
+    fuente: str                  # "api" | "respaldo"
+    fecha: str
+    cotizaciones: list[CotizacionActivo]
+
+
+def moneda_de_la_cuenta(belo) -> Moneda:
+    """La moneda local para mostrar: la del mandato si la persona lo configuró; si no, la moneda local
+    en la que más saldo tiene en Belo (en vez de suponer ARS). Si Belo no responde, la del mandato."""
+    reglas = obtener_reglas()
+    if mandato_configurado():
+        return reglas.moneda_local
+    try:
+        locales = [s for s in (Saldo(**x) for x in belo.obtener_saldos())
+                   if s.moneda.value in TOKEN_LOCAL and s.disponible > 0]
+    except Exception:  # noqa: BLE001 — sin saldos, la del mandato
+        return reglas.moneda_local
+    return max(locales, key=lambda s: s.disponible).moneda if locales else reglas.moneda_local
+
+
+@router.get("/cotizaciones", response_model=CotizacionesVista)
+def cotizaciones(belo: BeloDep, moneda: Moneda | None = None):
+    """Cuánto cuesta cada activo (USDT, USDC, monedas de la región) en la moneda local: "Vendes a" y
+    "Compras a", como en la app de Belo. Sin ``moneda``: la de la cuenta (ver moneda_de_la_cuenta)."""
+    local = moneda or moneda_de_la_cuenta(belo)
+    if local.value not in TOKEN_LOCAL:
+        raise HTTPException(status_code=422, detail="Elige una moneda local (ARS, BRL, COP, PEN, MXN, CLP o BOB)")
+    return cotizaciones_en(local.value)
+
+
 @router.get("/bitacora", response_model=list[EventoBitacora])
 def bitacora(limite: Annotated[int, Query(ge=1, le=500)] = 50, operacion_id: str | None = None):
     """Más reciente primero."""
@@ -67,6 +108,16 @@ def bitacora(limite: Annotated[int, Query(ge=1, le=500)] = 50, operacion_id: str
 @router.get("/reglas", response_model=Reglas)
 def ver_reglas():
     return obtener_reglas()
+
+
+class EstadoMandato(BaseModel):
+    configurado: bool   # False: nunca lo guardó; GET /reglas devuelve los valores de la demo
+
+
+@router.get("/reglas/estado", response_model=EstadoMandato)
+def estado_del_mandato():
+    """Si la persona ya configuró su mandato (para el onboarding)."""
+    return EstadoMandato(configurado=mandato_configurado())
 
 
 @router.put("/reglas", response_model=Reglas)

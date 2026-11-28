@@ -88,6 +88,17 @@ class FacturaEntrada(BaseModel):
     monto: Decimal | None = None
     moneda: Moneda | None = None
     vencimiento: date | None = None
+    nombre_archivo: str | None = Field(default=None, max_length=200)   # solo para mostrarlo
+
+    @field_validator("nombre_archivo")
+    @classmethod
+    def _nombre_archivo(cls, valor: str | None) -> str | None:
+        """Solo el nombre (sin carpetas) y caracteres comunes: es un dato para mostrar."""
+        if not valor:
+            return None
+        base = re.split(r"[\\/]", valor)[-1]
+        limpio = re.sub(r"[^\w .()\-]", "", base).strip()
+        return limpio[:120] or None
 
     @field_validator("monto", mode="before")
     @classmethod
@@ -248,6 +259,7 @@ class AnalisisFactura(BaseModel):
     destino_distinto: bool = False
     explicacion: str
     fuente_lectura: Literal["llm", "manual"]
+    nombre_archivo: str | None = None
     fuente_explicacion: Literal["llm", "plantilla"] = "plantilla"
     operacion_id: str | None = None
     estado_operacion: EstadoOperacion | None = None
@@ -379,6 +391,7 @@ def procesar_factura(entrada: FacturaEntrada, belo, llm="config") -> AnalisisFac
     hoy = ahora()
     movimientos = obtener_historial(belo, hoy).movimientos
     analisis = analizar(extraida, gasto, movimientos, hoy)
+    analisis.nombre_archivo = entrada.nombre_archivo
 
     fuera = {p.comercio: p for p in pagos_fuera_del_agente(reglas, movimientos, hoy)}
     if gasto.comercio in fuera:

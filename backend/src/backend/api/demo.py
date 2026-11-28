@@ -18,7 +18,8 @@ router = APIRouter(prefix="/demo", tags=["demo"])
 
 
 class IngresoDemo(BaseModel):
-    cliente: str = Field(min_length=1, max_length=100)     # quien envía: dato externo, nunca se interpreta
+    # Quien envía: dato externo, nunca se interpreta. Vacío = como Belo real, que no dice quién pagó.
+    cliente: str = Field(default="", max_length=100)
     monto: Decimal
     moneda: Moneda = Moneda.USD
 

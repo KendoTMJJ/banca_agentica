@@ -1,0 +1,219 @@
+/* =====================================================================
+   Cotizaciones (Resumen) · como la sección de la app de belo
+   ===================================================================== */
+
+.cotizaciones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.cotizaciones__cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-16);
+  flex-wrap: wrap;
+}
+
+.cotizaciones__titulo {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-h2);
+  line-height: 1.2;
+}
+
+.cotizaciones__nota {
+  margin-top: var(--space-4);
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+/* "Ver todas ›" en verde, como el "Ver más ›" de belo */
+.cotizaciones__ver {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) 0;
+  background: none;
+  border: 0;
+  color: var(--hecho);
+  font: inherit;
+  font-size: var(--text-boton);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.cotizaciones__ver:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.cotizaciones__ver svg {
+  transition: transform 160ms ease;
+}
+
+.cotizaciones__flecha--arriba {
+  transform: rotate(-90deg);
+}
+
+/* Fila que se desliza (como el carrusel de la app); con "Ver todas", grilla */
+.cotizaciones__pista {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(300px, 1fr);
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0 0 var(--space-4);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.cotizaciones__pista:focus-visible {
+  outline: 2px solid var(--belo-light);
+  outline-offset: 4px;
+  border-radius: var(--radio-caja);
+}
+
+.cotizaciones__pista--todas {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  overflow-x: visible;
+}
+
+.cotiza {
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: var(--space-20) var(--space-24);
+  background: var(--surface);
+  border: 1px solid var(--line-panel);
+  border-radius: 24px;
+  min-width: 0;
+  transition: border-color 160ms ease;
+}
+
+.cotiza:hover {
+  border-color: var(--line-strong);
+}
+
+.cotiza__cabeza {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: var(--space-12);
+  align-items: center;
+}
+
+.cotiza__glifo {
+  grid-row: 1 / span 2;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+}
+
+.cotiza__glifo--usdt {
+  background: var(--hecho);
+  color: var(--negro);
+  font-size: var(--text-destacado);
+}
+
+.cotiza__glifo--usdc {
+  background: var(--belo-light);
+  color: var(--text);
+  font-size: var(--text-destacado);
+}
+
+.cotiza__activo {
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+}
+
+.cotiza__nombre {
+  font-size: var(--text-caption);
+  color: var(--faint);
+}
+
+/* "Vendes a | Compras a", con la línea al medio como en la app */
+.cotiza__precios {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+
+.cotiza__precio {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cotiza__precio + .cotiza__precio {
+  padding-left: var(--space-16);
+  border-left: 1px solid var(--line-strong);
+}
+
+.cotiza__precio dt {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.cotiza__precio dd {
+  margin: 0;
+  font-size: clamp(19px, 1.6vw + 8px, var(--text-subheading));
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+/* La cifra nunca se parte; la unidad puede bajar de renglón */
+.cotiza__precio dd .cifra {
+  white-space: nowrap;
+}
+
+.cotiza__unidad {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  letter-spacing: 0;
+}
+
+.cotiza__margen {
+  font-size: var(--text-caption);
+  color: var(--faint);
+}
+
+.cotizaciones__esqueleto {
+  height: 168px;
+  border-radius: 24px;
+}
+
+@media (max-width: 640px) {
+  .cotizaciones__pista {
+    grid-auto-columns: 82%;
+  }
+
+  .cotiza__precio dd {
+    font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cotizaciones__ver svg,
+  .cotiza {
+    transition: none;
+  }
+}

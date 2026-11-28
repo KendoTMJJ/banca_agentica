@@ -14,6 +14,11 @@ class RespuestaIngreso(BaseModel):
     aviso: str | None = None
 
 
+def thread_id_de_ingreso(ingreso_id: str) -> str:
+    """El flujo de un cobro siempre es ``ingreso_<id>`` (lo arma el grafo igual)."""
+    return f"ingreso_{ingreso_id}"
+
+
 def iniciar_flujo_de_ingreso(flujo: Flujo, ingreso: Ingreso) -> RespuestaIngreso:
     """El dinero ya entró: si el flujo falla, se registra y se responde igual, para que nadie
     reintente la acreditación (eso sí duplicaría el ingreso)."""
