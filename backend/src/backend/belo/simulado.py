@@ -1,13 +1,30 @@
 import hashlib
 import json
 import threading
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from backend.belo.cotizaciones import fuente_cotizaciones
 
 SEMILLA = Path(__file__).with_name("datos_semilla.json")
 ESTADO = Path(__file__).resolve().parents[3] / "datos" / "belo_estado.json"  # backend/datos/
+DOS_DECIMALES = Decimal("0.01")
+
+
+def _monto_valido(monto) -> Decimal | None:
+    """Como un proveedor real: positivo, finito y con máximo 2 decimales. None si no cumple.
+
+    Es una segunda barrera: el núcleo ya valida, pero el simulador no debe aceptar un
+    monto negativo (invertiría la transferencia) ni redondear en silencio.
+    """
+    try:
+        valor = Decimal(str(monto))
+    except (InvalidOperation, ValueError):
+        return None
+    if not valor.is_finite() or valor <= 0 or valor != valor.quantize(DOS_DECIMALES):
+        return None
+    return valor.quantize(DOS_DECIMALES)  # "100" y "100.00" deben dar la misma huella
+
 
 class ClienteBeloSimulado:
     def __init__(self):
@@ -32,7 +49,10 @@ class ClienteBeloSimulado:
         return fuente_cotizaciones.obtener(de, a)
 
     def mover_entre_cuentas(self, origen, destino, monto, moneda, clave_idempotencia):
-        monto_normalizado = str(Decimal(monto).quantize(Decimal("0.01")))
+        valor = _monto_valido(monto)
+        if valor is None:
+            return {"ok": False, "error": "parametro_invalido"}
+        monto_normalizado = str(valor)
         payload = json.dumps(
             [origen, destino, monto_normalizado, moneda], sort_keys=True
         )
@@ -53,12 +73,12 @@ class ClienteBeloSimulado:
                 return {"ok": False, "error": "parametro_invalido"}
 
             saldo = Decimal(cuentas[origen]["disponible"])
-            if saldo < Decimal(monto):
+            if saldo < valor:
                 return {"ok": False, "error": "saldo_insuficiente"}
 
-            cuentas[origen]["disponible"] = str(saldo - Decimal(monto))
+            cuentas[origen]["disponible"] = str(saldo - valor)
             cuentas[destino]["disponible"] = str(
-                Decimal(cuentas[destino]["disponible"]) + Decimal(monto)
+                Decimal(cuentas[destino]["disponible"]) + valor
             )
             resultado = {"ok": True, "referencia_externa": f"belo_{clave_idempotencia}"}
             self._estado["ejecuciones"][clave_idempotencia] = {
@@ -69,9 +89,15 @@ class ClienteBeloSimulado:
             return resultado
 
     def simular_ingreso(self, cliente, monto, moneda, descripcion=""):
+        """Disparador de la demo. Lanza ValueError ante un monto inválido o una moneda no soportada."""
+        valor = _monto_valido(monto)
+        if valor is None:
+            raise ValueError(f"Monto de ingreso inválido: {monto}")
+        if moneda != "USD":
+            raise ValueError("Por ahora el simulador solo acredita ingresos en USD (cuenta_usd)")
         with self._candado:
             cuenta = self._estado["cuentas"]["cuenta_usd"]
-            cuenta["disponible"] = str(Decimal(cuenta["disponible"]) + Decimal(monto))
+            cuenta["disponible"] = str(Decimal(cuenta["disponible"]) + valor)
             self._guardar()
 
     def reiniciar_demo(self):

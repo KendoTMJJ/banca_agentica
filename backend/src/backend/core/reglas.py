@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from backend.core.db import conexion
 from backend.core.modelos import (
+    CUENTAS_AHORRO,
     Decision,
     EstadoOperacion,
     Ingreso,
@@ -33,6 +34,8 @@ from backend.core.operaciones import listar_operaciones
 PREFIJO_COMERCIO = "comercio:"
 PREFIJO_TARJETA = "tarjeta:"
 CUENTA_IMPUESTOS = "reserva_impuestos"
+# Dinero apartado: nada automático lo usa como origen.
+CUENTAS_PROTEGIDAS = {CUENTA_IMPUESTOS} | CUENTAS_AHORRO
 
 # Los meses se cuentan en hora de Argentina (UTC−3, sin horario de verano).
 ZONA_LOCAL = timezone(timedelta(hours=-3), "ART")
@@ -63,6 +66,8 @@ class ContextoEvaluacion(BaseModel):
     gastado_en_mes: Decimal = Decimal(0)  # pagos comprometidos del mes, en la moneda del presupuesto
     gastos_fijos_pagados: set[str] = Field(default_factory=set)  # comercios con pago comprometido este mes
     conversiones_en_curso: Decimal = Decimal(0)  # conversiones sin ejecutar, en moneda local
+    salidas_en_curso: dict[str, Decimal] = Field(default_factory=dict)  # por cuenta: lo comprometido sin ejecutar
+    pagos_automaticos_hoy: Decimal = Decimal(0)  # pagos auto del día, en la moneda del tope diario
 
 
 def _decision(tipo: TipoDecision, regla: str, detalle: str) -> Decision:
@@ -127,6 +132,67 @@ def evaluar(
     reglas: Reglas,
     saldos: list[Saldo],
     contexto: ContextoEvaluacion | None = None,
+) -> Decision:
+    """Decide una propuesta: primero las reglas del mandato y, si quedaría automática,
+    el "sobre" de seguridad (colchón y tope diario), que puede convertirla en
+    requiere_aprobacion pero nunca al revés."""
+    contexto = contexto or ContextoEvaluacion()
+    decision = _evaluar_reglas(operacion, reglas, saldos, contexto)
+    if decision.decision != TipoDecision.AUTO or operacion.tipo == TipoOperacion.CONGELAR_TARJETA:
+        return decision
+    return _revisar_sobre_de_seguridad(operacion, reglas, saldos, contexto) or decision
+
+
+def _revisar_sobre_de_seguridad(
+    operacion: Operacion, reglas: Reglas, saldos: list[Saldo], contexto: ContextoEvaluacion
+) -> Decision | None:
+    """None si la operación respeta el colchón y el tope diario."""
+    seguridad = reglas.seguridad
+    cotizaciones = contexto.cotizaciones if contexto.cotizacion_confiable else {}
+
+    # Cuentas protegidas: la reserva de impuestos y el ahorro nunca se usan solos como origen.
+    if operacion.origen in CUENTAS_PROTEGIDAS:
+        return _preguntar(
+            "seguridad.cuenta_protegida",
+            f"'{operacion.origen}' es dinero apartado: usarlo requiere tu aprobación",
+        )
+
+    # Saldo comprometido y colchón: lo que quedaría en la cuenta origen, contando lo ya
+    # comprometido sin ejecutar. Sin colchón definido para la moneda, el mínimo es 0.
+    saldo = next((s for s in saldos if s.cuenta == operacion.origen), None)
+    if saldo is not None:
+        quedaria = saldo.disponible - contexto.salidas_en_curso.get(operacion.origen, Decimal(0)) - operacion.monto
+        if quedaria < 0:
+            return _preguntar(
+                "seguridad.saldo_comprometido",
+                f"Con lo ya comprometido no alcanza el saldo de {operacion.origen}",
+            )
+        colchon = seguridad.colchon(operacion.moneda)
+        if colchon is not None and quedaria < colchon:
+            return _preguntar(
+                "seguridad.colchon",
+                f"Dejaría {quedaria} {operacion.moneda} en {operacion.origen}; tu mínimo es {colchon}",
+            )
+
+    # Tope diario: solo pagos a terceros (los movimientos entre cuentas propias no drenan).
+    if operacion.tipo == TipoOperacion.PAGO:
+        tope = seguridad.tope_diario_automatico
+        monto = convertir(operacion.monto, operacion.moneda, tope.moneda, cotizaciones)
+        if monto is None:
+            return _preguntar("seguridad.sin_cotizacion", f"No hay cotización confiable {operacion.moneda}-{tope.moneda}")
+        if contexto.pagos_automaticos_hoy + monto > tope.monto:
+            return _preguntar(
+                "seguridad.tope_diario",
+                f"Con este pago, los pagos automáticos de hoy superarían tu tope de {tope.monto} {tope.moneda}",
+            )
+    return None
+
+
+def _evaluar_reglas(
+    operacion: Operacion,
+    reglas: Reglas,
+    saldos: list[Saldo],
+    contexto: ContextoEvaluacion,
 ) -> Decision:
     """Primera regla que aplica, gana. Ante la duda: requiere_aprobacion, nunca auto."""
     contexto = contexto or ContextoEvaluacion()
@@ -197,12 +263,13 @@ def evaluar(
             )
         return _auto("pagos.dentro_de_limites", "Comercio permitido, dentro del límite y del presupuesto")
 
-    # 5. Impuestos y ahorro: porcentaje exacto de un ingreso registrado, en su moneda, una sola vez.
+    # 5. Impuestos (porcentaje exacto) y ahorro (dentro del rango) de un ingreso registrado,
+    #    en su moneda, una sola vez.
     if tipo in (TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO):
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-            porcentaje, destino, nombre = reglas.ingresos.porcentaje_impuestos, CUENTA_IMPUESTOS, "impuestos"
+            destino, nombre = CUENTA_IMPUESTOS, "impuestos"
         else:
-            porcentaje, destino, nombre = reglas.ingresos.porcentaje_ahorro, reglas.ingresos.destino_ahorro, "ahorro"
+            destino, nombre = reglas.ingresos.destino_ahorro, "ahorro"
         regla = f"ingresos.porcentaje_{nombre}"
         ingreso = contexto.ingreso
         if ingreso is None:
@@ -216,10 +283,24 @@ def evaluar(
             )
         if operacion.destino != destino:
             return _preguntar(regla, f"El destino debería ser '{destino}'")
-        esperado = calcular_porcentaje(ingreso.monto, porcentaje)
-        if operacion.monto != esperado:
-            return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
-        return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")
+        if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
+            porcentaje = reglas.ingresos.porcentaje_impuestos
+            esperado = calcular_porcentaje(ingreso.monto, porcentaje)
+            if operacion.monto != esperado:
+                return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
+            return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")
+
+        # Ahorro: el planificador elige cualquier monto entre el mínimo y el máximo del mandato.
+        minimo, maximo = reglas.ingresos.ahorro_minimo, reglas.ingresos.ahorro_maximo
+        desde = calcular_porcentaje(ingreso.monto, minimo)
+        hasta = calcular_porcentaje(ingreso.monto, maximo)
+        if not desde <= operacion.monto <= hasta:
+            return _preguntar(
+                "ingresos.ahorro_fuera_de_rango",
+                f"Tu mandato permite ahorrar entre {desde} y {hasta} {ingreso.moneda} ({minimo}% a {maximo}%)",
+            )
+        elegido = (operacion.monto * Decimal(100) / ingreso.monto).quantize(Decimal("0.1"))
+        return _auto(regla, f"Ahorro de ~{elegido}% del ingreso, dentro de tu rango de {minimo}% a {maximo}%")
 
     # 6. Conversión: auto solo hasta lo necesario para los gastos fijos.
     if tipo == TipoOperacion.CONVERSION:
@@ -342,6 +423,42 @@ def tipos_repartidos_del_ingreso(ingreso_id: str, excluir_op: str | None = None)
     }
 
 
+def calcular_salidas_en_curso() -> dict[str, Decimal]:
+    """Por cuenta origen: dinero comprometido que todavía no salió (aún no se refleja en el saldo)."""
+    salidas: dict[str, Decimal] = {}
+    for op in _operaciones_en(ESTADOS_SIN_EJECUTAR):
+        if op.tipo != TipoOperacion.CONGELAR_TARJETA:
+            salidas[op.origen] = salidas.get(op.origen, Decimal(0)) + op.monto
+    return salidas
+
+
+def _mismo_dia(fecha: datetime, referencia: datetime) -> bool:
+    return fecha.astimezone(ZONA_LOCAL).date() == referencia.astimezone(ZONA_LOCAL).date()
+
+
+def calcular_pagos_automaticos_hoy(
+    reglas: Reglas, cotizaciones: dict[str, Decimal], referencia: datetime | None = None
+) -> Decimal:
+    """Pagos que el motor aprobó SOLO (decisión auto) en el día de `referencia`, en la moneda
+    del tope diario. Los que aprobó la persona no cuentan: ya pasaron por ella.
+
+    Lanza ValueError si falta una cotización: mejor no evaluar que subestimar.
+    """
+    referencia = referencia or ahora()
+    moneda_tope = reglas.seguridad.tope_diario_automatico.moneda
+    total = Decimal(0)
+    for op in _operaciones_en(ESTADOS_COMPROMETIDOS):
+        if op.tipo != TipoOperacion.PAGO or op.decision != TipoDecision.AUTO:
+            continue
+        if not _mismo_dia(op.decidido_en or op.creado_en, referencia):
+            continue
+        convertido = convertir(op.monto, op.moneda, moneda_tope, cotizaciones)
+        if convertido is None:
+            raise ValueError(f"Falta la cotización {op.moneda}-{moneda_tope}")
+        total += convertido
+    return total
+
+
 def contexto_desde_base(
     reglas: Reglas,
     cotizaciones: dict[str, Decimal],
@@ -359,4 +476,6 @@ def contexto_desde_base(
         gastado_en_mes=calcular_gastado_en_mes(reglas, cotizaciones, referencia),
         gastos_fijos_pagados=comercios_pagados_en_mes(referencia),
         conversiones_en_curso=calcular_conversiones_en_curso(reglas, cotizaciones),
+        salidas_en_curso=calcular_salidas_en_curso(),
+        pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, cotizaciones, referencia),
     )
