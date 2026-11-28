@@ -34,6 +34,10 @@ NOMBRES_PROHIBIDOS = {
     "gestor_idempotencia": "usar ejecutar_operacion()",
     "LLAVE_MOTOR": "las llaves son del motor",
     "LLAVE_PERSONA": "las llaves son de la persona",
+    "contexto_desde_base": "el contexto lo arma el núcleo: usar tope_conversion_actual()",
+    "contexto_del_nucleo": "el contexto lo arma el núcleo: usar tope_conversion_actual()",
+    "ContextoEvaluacion": "el contexto lo arma el núcleo, nunca un agente",
+    "tope_conversion": "usar tope_conversion_actual(): un solo cálculo, el del motor",
 }
 
 
@@ -107,6 +111,10 @@ def test_los_agentes_no_usan_atajos_del_nucleo(archivo):
     "from backend.core import ingresos",
     "from backend.core.ingresos import registrar_ingreso",
     "from backend.core.idempotencia import gestor_idempotencia",
+    "from backend.core.reglas import contexto_desde_base",
+    "from backend.core.reglas import ContextoEvaluacion",
+    "from backend.core.reglas import tope_conversion",
+    "from backend.core.decision import contexto_del_nucleo",
 ])
 def test_detecta_importaciones_prohibidas(codigo):
     assert importaciones_prohibidas(codigo) != []
@@ -118,6 +126,7 @@ def test_detecta_importaciones_prohibidas(codigo):
     "from backend.core.operaciones import guardar_operacion, obtener_operacion, guardar_explicacion",
     "from backend.core.modelos import Operacion, EstadoOperacion",
     "from backend.core.reglas import obtener_reglas",
+    "from backend.core.decision import tope_conversion_actual",
     "from backend.belo import obtener_belo",
 ])
 def test_permite_el_camino_seguro(codigo):

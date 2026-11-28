@@ -18,20 +18,24 @@ from backend.core.ingresos import obtener_ingreso
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
     EstadoOperacion,
+    Ingreso,
     Moneda,
     Operacion,
     OperacionInvalida,
+    Reglas,
     Saldo,
     TipoOperacion,
     TransicionInvalida,
 )
 from backend.core.operaciones import listar_operaciones, obtener_operacion
 from backend.core.reglas import (
+    ContextoEvaluacion,
     contexto_desde_base,
     es_del_mes,
     evaluar,
     nombre_comercio,
     obtener_reglas,
+    tope_conversion,
 )
 
 # Valores fijos para calcular totales cuando no hay cotización utilizable. NUNCA se tratan
@@ -132,6 +136,50 @@ def _avisar_cotizacion(op_id: str, cotizacion: Cotizacion) -> None:
     registrar_evento(op_id, "cotizacion", f"Cotización {par} {tasa} (fuente: {cotizacion.fuente}), {efecto}")
 
 
+def contexto_del_nucleo(reglas: Reglas, cotizaciones: dict[str, Decimal], *, confiable: bool,
+                        ingreso: Ingreso | None = None, operacion_id: str | None = None) -> ContextoEvaluacion:
+    """EL lugar donde se arma el contexto: lo usan el motor y tope_conversion_actual().
+
+    Lo ya comprometido en otra moneda (cambio de país en el mes) se suma con un valor aproximado;
+    la moneda local del mandato usa la cotización indicada.
+    """
+    return contexto_desde_base(
+        reglas, cotizaciones, ingreso=ingreso, operacion_id=operacion_id, cotizacion_confiable=confiable,
+        cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
+    )
+
+
+class TopeConversion(NamedTuple):
+    """Cuánto convertir como máximo ahora y con qué datos se calculó (para que el agente avise)."""
+
+    tope: Decimal | None                  # USD; None si no se pudo calcular
+    tasa: Decimal | None                  # moneda de origen → local usada en el cálculo
+    cotizacion: Cotizacion                # la que dio Belo (fuente y confiabilidad reales)
+    salidas_en_curso: dict[str, Decimal]  # por cuenta: lo comprometido sin ejecutar
+    falta_cotizacion: bool = False        # no se pudo sumar lo comprometido del mes
+
+
+def tope_conversion_actual(reglas: Reglas, saldos: list[Saldo], belo=None,
+                           moneda_origen: Moneda = Moneda.USD) -> TopeConversion:
+    """El tope de conversión de ahora, calculado igual que lo calcula el motor (un solo cálculo).
+
+    Sin cotización confiable se calcula con la de respaldo, para poder proponer la conversión;
+    el motor igual pedirá aprobación (conversion.sin_cotizacion), porque decide con la real.
+    Los agentes usan esto y nunca arman su propio contexto (lo vigila test_arquitectura).
+    """
+    cotizacion = obtener_cotizaciones(belo or obtener_belo(), reglas.moneda_local)
+    cotizaciones = cotizacion.cotizaciones if cotizacion.confiable else cotizaciones_respaldo(reglas.moneda_local)
+    tasa = cotizaciones.get(f"{moneda_origen}-{reglas.moneda_local}")
+    if tasa is None:
+        return TopeConversion(None, None, cotizacion, {})
+    try:
+        contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=True)
+    except ValueError:
+        return TopeConversion(None, tasa, cotizacion, {}, falta_cotizacion=True)
+    return TopeConversion(tope_conversion(reglas, saldos, contexto, moneda_origen), tasa, cotizacion,
+                          contexto.salidas_en_curso)
+
+
 _candado_motor = threading.Lock()
 
 
@@ -176,12 +224,8 @@ def _decidir(op_id: str, belo) -> Operacion:
         cotizaciones = cotizaciones_respaldo(reglas.moneda_local)
     _avisar_cotizacion(op_id, cotizacion)
     ingreso = obtener_ingreso(operacion.ingreso_id) if operacion.ingreso_id else None
-    contexto = contexto_desde_base(
-        reglas, cotizaciones, ingreso=ingreso, operacion_id=op_id, cotizacion_confiable=cotizacion.confiable,
-        # Para sumar lo comprometido en otras monedas (cambio de país) alcanza con un valor
-        # aproximado; la moneda local usa la cotización real.
-        cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
-    )
+    contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=cotizacion.confiable,
+                                   ingreso=ingreso, operacion_id=op_id)
     decision = evaluar(operacion, reglas, saldos, contexto)
     try:
         return aplicar_decision(op_id, decision, llave=LLAVE_MOTOR)
