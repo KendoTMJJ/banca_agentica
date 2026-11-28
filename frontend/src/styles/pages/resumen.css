@@ -104,6 +104,11 @@
   min-width: 0;
 }
 
+.pendiente-resumen__monto {
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-semibold);
+}
+
 .pendiente-resumen__detalle {
   color: var(--muted);
 }

@@ -11,6 +11,7 @@ import { explicacionesService } from "../../services/explicaciones.service";
 import { operacionesService } from "../../services/operaciones.service";
 import { agruparPorIngreso, type GrupoIngreso } from "../../utils/agrupar";
 import { equivalenteEnUsd, formatearHora, formatearMonto, formatearMontoCorto, nombreDestino } from "../../utils/formato";
+import { cotizacionDeBelo, venceEn } from "../../utils/resultado";
 
 const Sonrisa = () => (
   <svg className='sonrisa' width='34' height='14' viewBox='0 0 34 14' fill='none' aria-hidden='true'>
@@ -31,10 +32,26 @@ function cuandoLlego(operaciones: Operacion[]): string {
 /** La decisión que mejor muestra el criterio del agente: la conversión, si no el ahorro. */
 const PREFERIDAS: TipoOperacion[] = ["conversion", "ahorro_rendimiento", "pago", "separar_impuestos"];
 
-/** "USD 75 a impuestos"; si la etiqueta ya trae la preposición ("A pesos"), no se repite. */
-function aDonde(monto: string, moneda: string, etiqueta: string): string {
+/**
+ * Título de cada dato de la franja. Una conversión que belo ya cotizó dice cuánto se recibe
+ * ("USD 375 son ARS 648.251"); el resto, a dónde fue ("USD 75 a impuestos"). Si la etiqueta ya
+ * trae la preposición ("A pesos"), no se repite.
+ */
+function tituloParte(monto: string, moneda: string, etiqueta: string, op: Operacion | undefined): string {
+  const cotizada = op?.tipo === "conversion" ? cotizacionDeBelo(op) : null;
+  if (cotizada?.montoDestino && cotizada.monedaDestino) {
+    return `${formatearMontoCorto(monto, moneda)} son ${formatearMontoCorto(cotizada.montoDestino, cotizada.monedaDestino)}`;
+  }
+  // TODO: una conversión todavía sin cotizar en belo no tiene monto recibido; se muestra a dónde va.
   const destino = etiqueta.toLocaleLowerCase("es");
   return `${formatearMontoCorto(monto, moneda)} ${destino.startsWith("a ") ? destino : `a ${destino}`}`;
+}
+
+/** "Confírmalo en belo, vence en 14 min": el estado de la parte con su vencimiento, si lo tiene. */
+function estadoParte(estado: EstadoOperacion, op: Operacion | undefined): string {
+  const texto = ESTADOS[estado]?.texto ?? estado;
+  const vence = op && estado === "esperando_confirmacion" ? venceEn(op) : null;
+  return vence ? `${texto}, ${vence}` : texto;
 }
 
 // ─── Panel de marca: el último cobro con su reparto ──────────────────────────────────────────
@@ -73,10 +90,11 @@ const PanelCobro = ({ grupo, esperan, datos, error }: PropsCobro) => {
           <ul className='franja' aria-label='Cómo quedó cada parte'>
             {reparto.partes.map((p) => {
               const info = ESTADOS[p.estado as EstadoOperacion];
+              const op = grupo.operaciones.find((o) => o.id === p.operacion_id);
               return (
                 <li key={p.operacion_id} className='franja__dato'>
-                  <strong className='franja__titulo'>{aDonde(p.monto, p.moneda, p.etiqueta)}</strong>
-                  <em className={`franja__estado tono--${info?.tono ?? "neutro"}`}>{info?.texto ?? p.estado}</em>
+                  <strong className='franja__titulo'>{tituloParte(p.monto, p.moneda, p.etiqueta, op)}</strong>
+                  <em className={`franja__estado tono--${info?.tono ?? "neutro"}`}>{estadoParte(p.estado as EstadoOperacion, op)}</em>
                 </li>
               );
             })}
@@ -111,6 +129,13 @@ const ETIQUETA_ESPERA: Partial<Record<EstadoOperacion, { texto: string; clase: s
   esperando_confirmacion: { texto: "Confírmalo en belo", clase: "etiqueta--gris" },
 };
 
+/** "Coworking central" para un pago a un comercio; si no es un pago, el tipo ("Conversión"). */
+function quienNecesitaTuOk(op: Operacion): string {
+  if (op.tipo !== "pago" || !op.destino.startsWith("comercio:")) return TIPOS[op.tipo] ?? op.tipo;
+  const comercio = nombreDestino(op.destino);
+  return comercio.charAt(0).toLocaleUpperCase("es") + comercio.slice(1);
+}
+
 const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: number; cotizacion: Cotizacion | null }) => {
   const etiqueta = ETIQUETA_ESPERA[op.estado] ?? { texto: "Espera tu OK", clase: "etiqueta--espera" };
   const usd = cotizacion && op.moneda === cotizacion.moneda_local ? equivalenteEnUsd(op.monto, cotizacion.tasa) : null;
@@ -118,11 +143,11 @@ const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: n
     <section className='panel pendiente-resumen' aria-live='polite' aria-labelledby='titulo-pendiente'>
       <div className='pendiente-resumen__texto'>
         <span className={`etiqueta ${etiqueta.clase}`}>{etiqueta.texto}</span>
-        <h2 id='titulo-pendiente' className='titulo-panel'>{TIPOS[op.tipo]} a {nombreDestino(op.destino)}</h2>
-        <p className='pendiente-resumen__detalle'>
-          <span className='cifra'>{formatearMonto(op.monto, op.moneda)}</span>
-          {usd && <span className='cifra'> ({usd})</span>}. {op.motivo}
+        <h2 id='titulo-pendiente' className='titulo-panel'>{quienNecesitaTuOk(op)} necesita tu OK</h2>
+        <p className='pendiente-resumen__monto cifra'>
+          {formatearMonto(op.monto, op.moneda)}{usd && ` (${usd})`}
         </p>
+        <p className='pendiente-resumen__detalle'>{op.motivo}</p>
       </div>
       <div className='acciones'>
         <Link to='/aprobaciones' className='boton boton--primario'>
@@ -136,13 +161,22 @@ const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: n
 
 // ─── Por qué lo hizo y saldos ────────────────────────────────────────────────────────────────
 
+/** "A ARS 1.728,67, la cotización de belo en ese momento." si belo cotizó; si no, tipo, monto y hora. */
+function metaDecision(op: Operacion): string {
+  const cotizada = op.tipo === "conversion" ? cotizacionDeBelo(op) : null;
+  if (cotizada?.precio && cotizada.monedaDestino) {
+    return `A ${formatearMonto(cotizada.precio, cotizada.monedaDestino)}, la cotización de belo en ese momento.`;
+  }
+  // TODO: belo real puede no devolver `precio` al cotizar, y una conversión sin cotizar no tiene
+  // tasa guardada en la operación. Cuando la API la exponga, mostrar "A ARS x, la cotización…".
+  return `${TIPOS[op.tipo]} · ${formatearMonto(op.monto, op.moneda)} · ${formatearHora(op.creado_en)}`;
+}
+
 const PanelPorQue = ({ op, frase, otras }: { op: Operacion; frase?: string; otras: number }) => (
   <section className='panel porque' aria-labelledby='titulo-porque'>
     <span id='titulo-porque' className='etiqueta'>Por qué lo hizo</span>
     <p className='porque__cita'>“{frase ?? op.motivo}”</p>
-    <p className='porque__meta cifra'>
-      {TIPOS[op.tipo]} · {formatearMonto(op.monto, op.moneda)} · {formatearHora(op.creado_en)}
-    </p>
+    <p className='porque__meta cifra'>{metaDecision(op)}</p>
     <Link to='/actividad' className='enlace'>
       {otras > 0 ? `Ver las otras ${otras} ${otras === 1 ? "decisión" : "decisiones"}` : "Ver la actividad"}
     </Link>
