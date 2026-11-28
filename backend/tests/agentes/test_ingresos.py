@@ -19,6 +19,7 @@ from backend.agentes import ingresos
 from backend.agentes.ingresos import (
     EventoIngreso,
     LectorBelo,
+    cuenta_de_ingreso,
     nodo_ingresos,
     proponer_operaciones_ingreso,
 )
@@ -30,6 +31,7 @@ from backend.core.ingresos import registrar_ingreso
 from backend.core.modelos import (
     Agente,
     EstadoOperacion,
+    Moneda,
     Operacion,
     Reglas,
     ReglasIngresos,
@@ -692,6 +694,36 @@ def test_acepta_ceros_de_mas_sin_cambiar_el_valor():
 def test_rechaza_eventos_invalidos(cambios):
     with pytest.raises(ValidationError):
         evento_puro(**cambios)
+
+
+def test_la_cuenta_del_ingreso_sale_de_su_moneda():
+    assert cuenta_de_ingreso(Moneda.USD) == "cuenta_usd"
+    assert cuenta_de_ingreso(Moneda.ARS) is None  # no es una moneda de ingreso
+    assert evento_puro().cuenta == "cuenta_usd"
+
+
+def test_un_ingreso_en_otra_moneda_aceptada_sale_de_su_propia_cuenta(monkeypatch):
+    # Cuando el núcleo soporte USDC como origen, basta con agregarlo a MONEDAS_DE_INGRESO:
+    # todo sale de cuenta_usdc y en USDC, nada queda atado a cuenta_usd.
+    monkeypatch.setattr(ingresos, "MONEDAS_DE_INGRESO", frozenset({Moneda.USD, Moneda.USDC}))
+    monkeypatch.setattr(ingresos, "cuenta_operativa", lambda m: f"cuenta_{Moneda(m).value.lower()}")
+    saldos = [Saldo.model_validate(s) for s in (
+        {"cuenta": "cuenta_usd", "moneda": "USD", "disponible": "150.00"},
+        {"cuenta": "cuenta_usdc", "moneda": "USDC", "disponible": "1000.00"},
+        {"cuenta": "cuenta_ars", "moneda": "ARS", "disponible": "80000.00"},
+    )]
+    evento = evento_puro(moneda="USDC")
+    assert evento.cuenta == "cuenta_usdc"
+
+    propuesta = proponer_operaciones_ingreso(evento, Reglas(), saldos, HILO, Decimal("282.61"), Decimal(1150))
+    assert [(op.tipo, op.origen, op.moneda) for op in propuesta.operaciones] == [
+        (TipoOperacion.SEPARAR_IMPUESTOS, "cuenta_usdc", Moneda.USDC),
+        (TipoOperacion.AHORRO_RENDIMIENTO, "cuenta_usdc", Moneda.USDC),
+        (TipoOperacion.CONVERSION, "cuenta_usdc", Moneda.USDC),
+    ]
+    # El saldo que cuenta es el de cuenta_usdc (1.000), no el de cuenta_usd (150).
+    assert propuesta.operaciones[2].monto == Decimal("282.61")
+    assert all("1000.00 USDC" in op.motivo or "USDC a ARS" in op.motivo for op in propuesta.operaciones)
 
 
 def test_rechaza_evento_sin_ingreso_registrado():
