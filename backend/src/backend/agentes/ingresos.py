@@ -2,12 +2,18 @@
 
 Ante un ingreso en USD registrado por la API propone, en este orden:
 
-1. ``separar_impuestos``: el porcentaje de la regla, a ``reserva_impuestos``.
-2. ``ahorro_rendimiento``: el porcentaje de la regla, a ``reglas.ingresos.destino_ahorro``.
-3. ``conversion`` USD → moneda local: solo lo que falta para los gastos fijos del mes.
+1. ``separar_impuestos``: el porcentaje del mandato, a ``reserva_impuestos``. Nunca lo elige el plan.
+2. ``ahorro_rendimiento``: el porcentaje que eligió el planificador (si es válido) o el del
+   mandato, a ``reglas.ingresos.destino_ahorro``.
+3. ``conversion`` USD → moneda local: lo que eligió el planificador, como máximo lo que falta
+   para los gastos fijos del mes (sin bajar del colchón de ``cuenta_usd``); sin plan, todo eso.
 
 El orden importa: primero se aparta lo intocable (impuestos y ahorro) y después se
 convierte, con lo que queda del ingreso.
+
+Plan y respaldo: el planificador (con LLM) puede dejar un ``PlanIngreso`` en ``estado["plan"]``.
+Este agente valida cada elección contra el mandato y calcula los montos en Python; si no hay
+plan o una elección no sirve, usa el plan de respaldo (el determinista) y lo avisa.
 
 Este agente solo PROPONE. Decide el núcleo (``decidir_operacion``), que arma su propio
 contexto desde la base: aunque el agente se equivocara, no puede inflar un tope ni
@@ -22,6 +28,7 @@ from typing import Literal
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.bitacora import listar_eventos, registrar_evento
 from backend.core.decision import obtener_cotizaciones
@@ -36,6 +43,7 @@ from backend.core.modelos import (
     TipoOperacion,
     calcular_porcentaje,
     clave_de_intencion,
+    normalizar_monto,
     validar_monto,
 )
 from backend.core.operaciones import guardar_operacion, obtener_por_clave
@@ -127,6 +135,45 @@ def _texto_porcentaje(porcentaje: Decimal) -> str:
     return format(porcentaje.normalize(), "f")
 
 
+def _con_punto(texto: str) -> str:
+    return texto if texto.endswith((".", "!", "?")) else f"{texto}."
+
+
+def _elegir_ahorro(reglas: Reglas, decision: DecisionPlan, avisos: list[str]) -> tuple[Decimal, str | None]:
+    """(porcentaje, razón del plan o None si es el respaldo).
+
+    Vale cualquier porcentaje entre ``ahorro_minimo`` y ``ahorro_maximo``: es lo que el motor
+    aprueba solo. ``Reglas`` ya garantiza que impuestos + máximo no pasen del 100%.
+    """
+    respaldo = reglas.ingresos.porcentaje_ahorro
+    valor = decision.valor
+    if valor is None:
+        return respaldo, None
+    minimo, maximo = reglas.ingresos.ahorro_minimo, reglas.ingresos.ahorro_maximo
+    if not minimo <= valor <= maximo:
+        avisos.append(
+            f"El plan propuso ahorrar el {_texto_porcentaje(valor)}%, fuera de lo que permite tu mandato "
+            f"(entre {_texto_porcentaje(minimo)}% y {_texto_porcentaje(maximo)}%): "
+            f"uso tu regla del {_texto_porcentaje(respaldo)}%."
+        )
+        return respaldo, None
+    return valor, decision.razon or None
+
+
+def _elegir_conversion(decision: DecisionPlan, limite: Decimal, avisos: list[str]) -> tuple[Decimal, str | None]:
+    """(monto en USD, razón del plan o None si es el respaldo). El respaldo convierte todo el límite."""
+    valor = decision.valor
+    if valor is None:
+        return limite, None
+    if valor > limite:
+        avisos.append(
+            f"El plan propuso convertir {normalizar_monto(valor)} USD, más de lo permitido ahora "
+            f"({limite} USD): convierto {limite} USD."
+        )
+        return limite, None
+    return normalizar_monto(valor), decision.razon or None
+
+
 def proponer_operaciones_ingreso(
     evento: EventoIngreso,
     reglas: Reglas,
@@ -134,12 +181,18 @@ def proponer_operaciones_ingreso(
     thread_id: str,
     tope_conversion_usd: Decimal | None = None,
     tasa_usd_local: Decimal | None = None,
+    plan: PlanIngreso | None = None,
+    salidas_en_curso_usd: Decimal = Decimal(0),
 ) -> PropuestaIngreso:
     """Calcula las propuestas. Función pura: no lee ni escribe nada.
 
     ``tope_conversion_usd`` lo calcula el núcleo (``tope_conversion``); None = no convertir.
+    ``salidas_en_curso_usd``: lo comprometido sin ejecutar desde ``cuenta_usd`` (del núcleo).
+    ``plan`` son las elecciones del planificador; None = plan de respaldo. Del plan solo se
+    toman elecciones válidas: los montos siempre se calculan aquí.
     """
     base = evento.monto
+    plan = plan or PlanIngreso()
     operaciones: list[Operacion] = []
     avisos: list[str] = []
 
@@ -171,16 +224,16 @@ def proponer_operaciones_ingreso(
             "según tu regla.",
         )
 
-    # 2. Ahorro con rendimiento.
-    porcentaje = reglas.ingresos.porcentaje_ahorro
+    # 2. Ahorro con rendimiento: el planificador elige el porcentaje; el monto se calcula aquí.
+    porcentaje, razon = _elegir_ahorro(reglas, plan.porcentaje_ahorro, avisos)
     ahorro = calcular_porcentaje(base, porcentaje)
     if ahorro > 0:
+        texto = f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} USD para tu ahorro con rendimiento"
         proponer(
             TipoOperacion.AHORRO_RENDIMIENTO,
             ahorro,
             reglas.ingresos.destino_ahorro,
-            f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} USD para tu ahorro "
-            "con rendimiento, según tu regla.",
+            f"{texto}: {_con_punto(razon)}" if razon else f"{texto}, según tu regla.",
         )
 
     apartado = sum((op.monto for op in operaciones), Decimal(0))
@@ -193,19 +246,48 @@ def proponer_operaciones_ingreso(
     elif cuenta_local is None:
         avisos.append(f"No propongo conversión: no encuentro una cuenta en {local}.")
     else:
-        restante = base - apartado  # nunca se convierte más de lo que deja este ingreso
+        por_ingreso = base - apartado  # nunca se convierte más de lo que deja este ingreso
+        colchon = reglas.seguridad.colchon(Moneda.USD) or Decimal(0)
         saldo_usd = _disponible(saldos, CUENTA_INGRESOS, Moneda.USD)
-        if saldo_usd is not None:
-            restante = min(restante, saldo_usd - apartado)
-        monto = min(tope_conversion_usd, restante)
+        # Lo que puede salir de cuenta_usd sin bajar del colchón, contando lo comprometido como
+        # lo cuenta el motor. Si una corrida anterior ya decidió los apartados de este ingreso,
+        # se descuentan dos veces: la conversión sale más chica, nunca más grande.
+        por_saldo = None if saldo_usd is None else saldo_usd - salidas_en_curso_usd - apartado - colchon
+        limites = [tope_conversion_usd, por_ingreso] + ([por_saldo] if por_saldo is not None else [])
+        limite = max(min(limites), Decimal(0))
+        frena_el_saldo = por_saldo is not None and por_saldo < min(tope_conversion_usd, por_ingreso)
+        if frena_el_saldo and colchon > 0:
+            por_que = f"así {CUENTA_INGRESOS} no baja de tu mínimo de {colchon} USD"
+        elif frena_el_saldo:
+            por_que = f"es lo que queda disponible en {CUENTA_INGRESOS}"
+        else:
+            por_que = "es lo que queda del ingreso"
+
+        monto, razon = _elegir_conversion(plan.monto_conversion_usd, limite, avisos)
         if monto > 0:
-            motivo = (
-                f"Convierto {monto} USD a {local} (a {tasa_usd_local} {local} por USD) para lo que "
-                f"falta de tus gastos fijos del mes, descontando lo que ya tienes y lo ya pagado."
-            )
-            if monto < tope_conversion_usd:
-                motivo += f" Es lo que queda del ingreso; para cubrir todo harían falta {tope_conversion_usd} USD."
+            texto = f"Convierto {monto} USD a {local} (a {tasa_usd_local} {local} por USD)"
+            if razon:
+                motivo = f"{texto}: {_con_punto(razon)}"
+                if monto < tope_conversion_usd:
+                    motivo += f" Para cubrir todos tus gastos fijos del mes harían falta {tope_conversion_usd} USD."
+            else:
+                motivo = (
+                    f"{texto} para lo que falta de tus gastos fijos del mes, descontando lo que ya "
+                    "tienes y lo ya pagado."
+                )
+                if monto < tope_conversion_usd:
+                    motivo += f" Convierto solo esto: {por_que}; para cubrir todo harían falta {tope_conversion_usd} USD."
             proponer(TipoOperacion.CONVERSION, monto, cuenta_local.cuenta, motivo, moneda_destino=local)
+        elif limite > 0:
+            # Solo se llega aquí si el plan eligió 0: es una decisión, pero queda a la vista.
+            aviso = f"El plan decidió no convertir ahora (podía convertir hasta {limite} USD)."
+            avisos.append(f"{aviso[:-1]}: {_con_punto(razon)}" if razon else aviso)
+        elif tope_conversion_usd > 0 and frena_el_saldo:
+            falta = f"harían falta {tope_conversion_usd} USD para tus gastos fijos"
+            if colchon > 0:
+                avisos.append(f"No propongo conversión: {falta}, pero {CUENTA_INGRESOS} bajaría de tu mínimo de {colchon} USD.")
+            else:
+                avisos.append(f"No propongo conversión: {falta}, pero no queda saldo disponible en {CUENTA_INGRESOS}.")
 
     return PropuestaIngreso(operaciones=operaciones, avisos=avisos)
 
@@ -225,10 +307,12 @@ def _leer_saldos(belo: LectorBelo, avisos: list[str]) -> list[Saldo]:
 
 def _calcular_tope(
     belo: LectorBelo, reglas: Reglas, saldos: list[Saldo], avisos: list[str]
-) -> tuple[Decimal | None, Decimal | None]:
-    """(tope en USD, tasa USD→local) con las mismas funciones que usa el motor. (None, None) si no se puede."""
+) -> tuple[Decimal | None, Decimal | None, Decimal]:
+    """(tope en USD, tasa USD→local, salidas en curso de cuenta_usd) con las mismas funciones
+    que usa el motor. Tope y tasa son None si no se puede convertir."""
+    sin_tope = None, None, Decimal(0)
     if not saldos:
-        return None, None
+        return sin_tope
     # El núcleo nunca lanza aquí: ante Belo caído o una respuesta rota devuelve fuente="invalida".
     # Se leen los campos por nombre para no depender del orden de la tupla.
     cotizacion = obtener_cotizaciones(belo)
@@ -241,13 +325,27 @@ def _calcular_tope(
     elif not cotizacion.confiable:
         avisos.append(f"La cotización de Belo ({tasa}) está fuera del rango razonable: no propongo conversión.")
     if not cotizacion.confiable:
-        return None, None
+        return sin_tope
     try:
         contexto = contexto_desde_base(reglas, cotizacion.cotizaciones, cotizacion_confiable=True)
     except ValueError:
         avisos.append("Falta una cotización para calcular lo ya comprometido del mes.")
-        return None, None
-    return tope_conversion(reglas, saldos, contexto, Moneda.USD), tasa
+        return sin_tope
+    salidas_usd = contexto.salidas_en_curso.get(CUENTA_INGRESOS, Decimal(0))
+    return tope_conversion(reglas, saldos, contexto, Moneda.USD), tasa, salidas_usd
+
+
+def _leer_plan(datos, avisos: list[str]) -> PlanIngreso | None:
+    """El plan del planificador (``estado["plan"]``), o None para usar el respaldo."""
+    if datos is None:
+        return None
+    if isinstance(datos, BaseModel):
+        datos = datos.model_dump()
+    try:
+        return PlanIngreso.model_validate(datos)
+    except ValidationError:
+        avisos.append("El plan del planificador llegó con un formato inválido: uso el plan de respaldo.")
+        return None
 
 
 # ---------------------------------------------------------------- escrituras del nodo (solo propuestas)
@@ -293,7 +391,8 @@ def _avisar_en_bitacora(operacion_id: str, avisos: list[str]) -> None:
 
 
 def nodo_ingresos(estado: dict, config: RunnableConfig) -> dict:
-    """Nodo de LangGraph. Lee ``estado["evento"]`` y el ``thread_id`` de la configuración.
+    """Nodo de LangGraph. Lee ``estado["evento"]``, ``estado["plan"]`` (opcional) y el
+    ``thread_id`` de la configuración.
 
     Devuelve solo lo NUEVO; el estado del grafo debe acumular con reductores:
     ``ids_operaciones: Annotated[list[str], operator.add]`` y ``errores: Annotated[list[str], operator.add]``.
@@ -307,12 +406,13 @@ def nodo_ingresos(estado: dict, config: RunnableConfig) -> dict:
         return {"ids_operaciones": [], "errores": [f"ingresos: evento inválido ({campos}); no propongo nada"]}
 
     avisos: list[str] = []
+    plan = _leer_plan(estado.get("plan"), avisos)
     reglas = obtener_reglas()
     belo = LectorBelo(obtener_belo())
     saldos = _leer_saldos(belo, avisos)
-    tope, tasa = _calcular_tope(belo, reglas, saldos, avisos)
+    tope, tasa, salidas_usd = _calcular_tope(belo, reglas, saldos, avisos)
 
-    propuesta = proponer_operaciones_ingreso(evento, reglas, saldos, thread_id, tope, tasa)
+    propuesta = proponer_operaciones_ingreso(evento, reglas, saldos, thread_id, tope, tasa, plan, salidas_usd)
     avisos.extend(propuesta.avisos)
 
     guardadas = _guardar(propuesta.operaciones, evento.ingreso_id, avisos)
