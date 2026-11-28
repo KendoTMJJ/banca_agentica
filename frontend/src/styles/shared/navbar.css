@@ -1,109 +1,188 @@
+/* ==== Navbar: una sola píldora dentro del contenedor (resumen.dc.html) ==== */
 .navbar {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-navbar);
-  background: rgba(0, 0, 0, 0.82);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
-}
-
-.navbar__contenido {
+  width: 100%;
   max-width: var(--page-max-width);
   margin: 0 auto;
-  height: var(--navbar-height);
-  padding: 0 var(--space-24);
+  padding: var(--space-20) var(--page-gutter) 0;
+}
+
+.navbar__barra {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-32);
+  gap: var(--space-12) var(--space-20);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radio-pill);
+  padding: var(--space-8) var(--space-8) var(--space-8) 22px;
 }
 
 .navbar__marca {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-8);
-  font-weight: var(--weight-medium);
+  gap: 10px;
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
+  color: var(--text);
   text-decoration: none;
   white-space: nowrap;
 }
 
-.navbar__sello {
-  font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 1;
-  color: var(--color-violet);
+.navbar__marca .marca {
+  flex: none;
 }
 
+/* ==== Enlaces al centro; el activo en píldora blanca con texto negro ==== */
 .navbar__enlaces {
   display: flex;
-  gap: var(--space-4);
+  flex-wrap: wrap;
   flex: 1;
+  justify-content: center;
+  gap: var(--space-4);
 }
 
 .navbar__enlace {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: var(--radius-control);
-  font-size: var(--text-body-sm);
-  color: var(--muted);
+  gap: var(--space-8);
+  padding: 9px 18px;
+  border-radius: var(--radio-pill);
+  font-size: var(--text-boton);
+  color: var(--text-2);
   text-decoration: none;
-  transition: color var(--transition-fast);
+  white-space: nowrap;
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 
-.navbar__enlace:hover,
-.navbar__enlace.active {
-  color: var(--foreground);
+.navbar__enlace:hover {
+  color: var(--belo-soft);
 }
 
 .navbar__enlace.active {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--text);
+  color: var(--negro);
+  font-weight: var(--weight-semibold);
+}
+
+/* En escritorio el ícono no se muestra: solo texto, como en la maqueta */
+.navbar__icono-caja {
+  display: contents;
+}
+
+.navbar__icono {
+  display: none;
 }
 
 .navbar__contador {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--color-amber);
-  color: var(--color-void);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  order: 2;
+  background: var(--espera);
+  color: var(--sobre-espera);
+  border-radius: var(--radio-pill);
+  font-size: 12px;
+  font-weight: var(--weight-bold);
+  line-height: 1.5;
+  padding: 1px var(--space-8);
 }
 
-.navbar__estado {
+/* ==== Píldora de conexión con belo ==== */
+.conexion {
   display: flex;
   align-items: center;
-  gap: var(--space-16);
+  gap: var(--space-8);
+  padding: 9px var(--space-16);
+  border-radius: var(--radio-pill);
+  background: var(--surface-2);
+  font-size: var(--text-meta);
+  color: var(--muted);
+  white-space: nowrap;
 }
 
-.navbar__demo {
-  padding: 6px 14px;
+.conexion::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--faint);
 }
 
-@media (max-width: 860px) {
-  .navbar__contenido {
-    height: auto;
-    flex-wrap: wrap;
-    gap: var(--space-8) var(--space-16);
-    padding: var(--space-12) var(--space-16);
+.conexion--ok::before { background: var(--hecho); }
+
+/* Entre el modo y la tasa, un espacio y no el gap de 8px del flex */
+.conexion__tasa {
+  margin-left: -4px;
+}
+.conexion--espera::before { background: var(--espera); }
+
+/* ==== Celular: la píldora queda arriba con logo y conexión; los enlaces bajan al pulgar ==== */
+@media (max-width: 760px) {
+  .navbar__barra {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding-left: var(--space-16);
   }
 
-  .navbar__enlaces {
-    order: 3;
-    flex-basis: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;     /* se desliza con el dedo; la barra no aporta */
+  .navbar__marca {
+    font-size: var(--text-body);
+    gap: var(--space-8);
   }
 
-  .navbar__enlaces::-webkit-scrollbar {
+  .conexion {
+    padding: var(--space-8) var(--space-12);
+    font-size: 13px;
+    min-width: 0;
+  }
+
+  .conexion__tasa {
     display: none;
   }
 
-  .navbar__estado {
-    margin-left: auto;
+  .navbar__enlaces {
+    position: fixed;
+    left: var(--space-12);
+    right: var(--space-12);
+    bottom: calc(var(--space-12) + env(safe-area-inset-bottom, 0px));
+    z-index: var(--z-navbar);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: var(--space-4);
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radio-pill);
+  }
+
+  .navbar__enlace {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 52px;
+    padding: 6px 2px;
+    font-size: 11px;
+  }
+
+  .navbar__icono-caja {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .navbar__icono {
+    display: block;
+  }
+
+  .navbar__contador {
+    position: absolute;
+    top: -6px;
+    right: -14px;
+    font-size: 11px;
+    padding: 0 6px;
+  }
+}
+
+@media (max-width: 360px) {
+  .navbar__nombre {
+    display: none;
   }
 }

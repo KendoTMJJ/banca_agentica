@@ -68,7 +68,8 @@ const DemoPage = () => {
     const cerradas = r.cerradas.length;
     return cerradas
       ? `${cerradas} operación(es) confirmada(s) en Belo. El agente sigue solo.`
-      : `Todavía no veo cambios en Belo. ${r.pendientes} siguen esperando.`;
+      : r.pendientes === 0 ? "Todo al día: no queda nada esperando en belo."
+        : `Todavía no veo cambios en belo. ${r.pendientes === 1 ? "Sigue 1 esperando" : `Siguen ${r.pendientes} esperando`}.`;
   });
 
   const aprobarEnBelo = (op: Operacion, aprobar: boolean) => accion(op.id, async () => {
@@ -106,7 +107,7 @@ const DemoPage = () => {
         <button type='button' className='boton boton--contorno' disabled={ocupado !== null} onClick={() => void moverAAlcancia(op)}>
           Mover a la alcancía
         </button>
-      ) : <span className='campo__ayuda'>{typeof texto === "string" ? texto : "Muévelo a tu alcancía desde la app de Belo."}</span>;
+      ) : <span className='demo__ayuda'>{typeof texto === "string" ? texto : "Muévelo a tu alcancía desde la app de Belo."}</span>;
     }
     if (simulado) {
       return (
@@ -124,69 +125,74 @@ const DemoPage = () => {
       <>
         {link
           ? <a className='boton boton--contorno' href={link} target='_blank' rel='noopener noreferrer'>Confirmar en Belo</a>
-          : <span className='campo__ayuda'>Confírmalo en la app de Belo.</span>}
-        {typeof vence === "string" && <span className='campo__ayuda'>Vence a las {formatearHora(vence)}</span>}
+          : <span className='demo__ayuda'>Confírmalo en la app de Belo.</span>}
+        {typeof vence === "string" && <span className='demo__ayuda'>Vence a las {formatearHora(vence)}</span>}
       </>
     );
   };
 
   return (
-    <div className='pagina'>
-      <header className='pagina__encabezado'>
-        <h1 className='pagina__titulo'>Zona de demo.</h1>
-        <p className='pagina__bajada'>
-          {simulado
-            ? "Lo que en la realidad haría una persona: un cliente que paga, Valentina que confirma en Belo o que mueve plata a su alcancía."
-            : "Con Belo real, lo hace Valentina en la app: depositar, confirmar y mover a la alcancía. Desde aquí se le avisa al agente."}
-        </p>
-        <span className={`en-vivo ${salud.datos?.grafo_conectado ? "en-vivo--activo" : "en-vivo--respaldo"}`}>
+    <div className='pagina demo-pagina'>
+      <div className='encabezado-fila'>
+        <header className='encabezado'>
+          <h1 className='encabezado__titulo'>Zona de demo</h1>
+          <p className='encabezado__bajada'>
+            {simulado
+              ? "Lo que en la realidad haría una persona: un cliente que paga, Valentina que confirma en belo o que mueve plata a su alcancía."
+              : "Con belo real, lo hace Valentina en la app: depositar, confirmar y mover a la alcancía. Desde aquí se le avisa al agente."}
+          </p>
+        </header>
+        <span className={`conexion encabezado-fila__accion ${salud.datos?.grafo_conectado && !salud.error ? "conexion--ok" : "conexion--espera"}`} role='status'>
           {salud.error ? "El backend no responde"
-            : !salud.datos?.grafo_conectado ? "Agentes sin conectar: el flujo es provisional"
-              : simulado ? "Agentes conectados · simulador de Belo" : "Agentes conectados · Belo real"}
+            : !salud.datos ? "Conectando…"
+            : !salud.datos.grafo_conectado ? "Agentes sin conectar: el flujo es provisional"
+              : simulado ? "Agentes conectados · Simulador de belo" : "Agentes conectados · belo real"}
         </span>
-      </header>
+      </div>
 
       {mensaje && <p className={`aviso ${mensaje.tipo === "ok" ? "aviso--exito" : "aviso--error"}`} role='status'>{mensaje.texto}</p>}
 
       <div className='demo'>
-        <section className='tarjeta demo__bloque' aria-labelledby='demo-cobro'>
+        <section className='panel demo__bloque' aria-labelledby='demo-cobro'>
           <h2 id='demo-cobro' className='demo__titulo'>Llega un cobro</h2>
           {simulado ? (
             <>
-              <p className='campo__ayuda'>Un cliente paga en dólares. En el simulador, el cobro se dispara desde aquí.</p>
-              <label className='campo'>
-                <span>Cliente</span>
-                <input value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={100} />
-              </label>
-              <label className='campo'>
-                <span>Monto (USD)</span>
-                <input inputMode='decimal' className='cifra' value={monto} onChange={(e) => setMonto(e.target.value)} />
-              </label>
+              <p className='demo__ayuda'>Un cliente paga en dólares. En el simulador, el cobro se dispara desde aquí.</p>
+              <div className='demo__campos'>
+                <label className='campo-mandato demo__campo'>
+                  <span className='campo-mandato__etiqueta'>Cliente</span>
+                  <input className='campo-pildora' value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={100} />
+                </label>
+                <label className='campo-mandato demo__campo'>
+                  <span className='campo-mandato__etiqueta'>Monto (USD)</span>
+                  <input className='campo-pildora cifra' inputMode='decimal' value={monto} onChange={(e) => setMonto(e.target.value)} />
+                </label>
+              </div>
             </>
           ) : (
-            <p className='campo__ayuda'>
+            <p className='demo__ayuda'>
               Un cliente (o alguien del equipo) deposita USDT en la cuenta de Belo. El agente lo encuentra solo cada pocos
-              segundos, o al tocar «Buscar depósitos en Belo».
+              segundos, o al tocar «Buscar depósitos en belo».
             </p>
           )}
           <div className='acciones'>
             {simulado && (
               <button type='button' className='boton boton--primario' disabled={ocupado !== null || !cliente || !monto} onClick={() => void llegaCobro()}>
-                {ocupado === "cobro" ? "Enviando…" : "Simular cobro"}
+                {ocupado === "cobro" ? "Enviando…" : "Simular un cobro"}
               </button>
             )}
             <button type='button' className={`boton ${simulado ? "boton--contorno" : "boton--primario"}`} disabled={ocupado !== null}
                     onClick={() => void revisar()}>
-              {ocupado === "revisar" ? "Buscando…" : "Buscar depósitos en Belo"}
+              {ocupado === "revisar" ? "Buscando…" : "Buscar depósitos en belo"}
             </button>
           </div>
           <Link to='/actividad' className='boton boton--fantasma demo__enlace'>Ver cómo lo repartió →</Link>
         </section>
 
-        <section className='tarjeta demo__bloque' aria-labelledby='demo-belo'>
-          <h2 id='demo-belo' className='demo__titulo'>Lo que Valentina hace en Belo</h2>
+        <section className='panel demo__bloque' aria-labelledby='demo-belo'>
+          <h2 id='demo-belo' className='demo__titulo'>Lo que Valentina hace en belo</h2>
           {enBelo.datos && enBelo.datos.length === 0 && (
-            <p className='campo__ayuda'>Nada espera confirmación en Belo ni un movimiento a la alcancía.</p>
+            <p className='demo__ayuda'>Nada espera confirmación en belo ni un movimiento a la alcancía.</p>
           )}
           <ul className='demo__lista'>
             {(enBelo.datos ?? []).map((op) => (
@@ -199,20 +205,20 @@ const DemoPage = () => {
           {!simulado && (
             <div className='acciones'>
               <button type='button' className='boton boton--contorno' disabled={ocupado !== null} onClick={() => void verificar()}>
-                {ocupado === "verificar" ? "Revisando…" : "Ya lo hice: revisar en Belo"}
+                {ocupado === "verificar" ? "Revisando…" : "Ya lo hice: revisar en belo"}
               </button>
-              <span className='campo__ayuda'>El agente también lo revisa solo cada pocos segundos.</span>
+              <span className='demo__ayuda'>El agente también lo revisa solo cada pocos segundos.</span>
             </div>
           )}
         </section>
 
         {simulado && (
-          <section className='tarjeta demo__bloque' aria-labelledby='demo-falla'>
-            <h2 id='demo-falla' className='demo__titulo'>Belo falla</h2>
-            <p className='campo__ayuda'>Para mostrar que nada se paga dos veces y que lo dudoso se verifica.</p>
-            <label className='campo'>
-              <span>La próxima operación</span>
-              <select value={falla} onChange={(e) => setFalla(e.target.value as typeof falla)}>
+          <section className='panel demo__bloque' aria-labelledby='demo-falla'>
+            <h2 id='demo-falla' className='demo__titulo'>belo falla</h2>
+            <p className='demo__ayuda'>Para mostrar que nada se paga dos veces y que lo dudoso se verifica.</p>
+            <label className='campo-mandato'>
+              <span className='campo-mandato__etiqueta'>La próxima operación</span>
+              <select className='campo-pildora' value={falla} onChange={(e) => setFalla(e.target.value as typeof falla)}>
                 <option value=''>Funciona normal</option>
                 <option value='caida_antes'>Belo no responde (no procesa)</option>
                 <option value='timeout_despues'>Belo procesa pero no responde</option>
@@ -224,16 +230,16 @@ const DemoPage = () => {
           </section>
         )}
 
-        <section className='tarjeta demo__bloque demo__bloque--peligro' aria-labelledby='demo-reiniciar'>
+        <section className='panel demo__bloque demo__bloque--peligro' aria-labelledby='demo-reiniciar'>
           <h2 id='demo-reiniciar' className='demo__titulo'>Empezar de cero</h2>
-          <p className='campo__ayuda'>
+          <p className='demo__ayuda'>
             Borra operaciones, ingresos y la bitácora, y vuelve al mandato por defecto.
             {simulado ? " También vuelve a los saldos de la semilla." : " Los saldos de Belo real no se tocan."}
           </p>
           <div className='acciones'>
             {confirmarReinicio ? (
               <>
-                <button type='button' className='boton boton--contorno boton--peligro' disabled={ocupado !== null} onClick={() => void reiniciar()}>
+                <button type='button' className='boton boton--peligro' disabled={ocupado !== null} onClick={() => void reiniciar()}>
                   {ocupado === "reiniciar" ? "Reiniciando…" : "Sí, borrar todo"}
                 </button>
                 <button type='button' className='boton boton--fantasma' onClick={() => setConfirmarReinicio(false)}>Cancelar</button>

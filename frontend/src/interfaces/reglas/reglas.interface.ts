@@ -19,6 +19,7 @@ export interface GastoFijo {
   monto: string;
   moneda: string;
   prioridad: number;
+  /** null mientras la persona no eligió a dónde pagarlo. */
   destino?: DestinoPago | null;
   [extra: string]: unknown;
 }

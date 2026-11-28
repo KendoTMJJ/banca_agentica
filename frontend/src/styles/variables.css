@@ -1,60 +1,97 @@
-/* ==== Fuentes (paquetes locales: la demo no depende de internet) ==== */
+/* ==== Fuente: solo Inter (paquete local: la demo no depende de internet) ==== */
 @import "@fontsource-variable/inter";
-@import "@fontsource/cormorant-garamond/400.css";
-@import "@fontsource/cormorant-garamond/400-italic.css";
-@import "@fontsource/lora/400-italic.css";
-@import "@fontsource/lora/500-italic.css";
 
 :root {
-  /* ==== Colores base (DESIGN.md) ==== */
-  --color-void: #000000;          /* lienzo */
-  --color-carbon: #050607;        /* tarjetas: un pozo apenas más claro que el lienzo */
-  --color-ink: #ffffff;           /* texto principal y acción primaria */
-  --color-bone: #e8eaee;
-  --color-ash: #b3b3b3;           /* texto secundario */
-  --color-steel: #808080;         /* bordes, íconos, texto deshabilitado */
-  --color-graphite: #333333;      /* separadores */
-  --color-hairline: rgba(255, 255, 255, 0.08);   /* borde de tarjeta sobre el negro */
-  --color-hairline-strong: rgba(255, 255, 255, 0.16);
+  /* ==== Colores (DISENO.md · estilo belo) ==== */
+  --bg: #0f0f0f;            /* lienzo, el negro de belo */
+  --surface: #171717;       /* paneles */
+  --surface-2: #262626;     /* chips, fondo de píldoras, menú */
+  --line: #262626;          /* separadores dentro de paneles */
+  --line-strong: #3a3a3a;   /* borde de botón secundario */
+  --text: #ffffff;
+  --negro: #000000;         /* texto sobre píldoras blancas (activo, botón primario) */
+  --text-2: #e8e8e8;        /* enlaces del menú */
+  --muted: #bdbdbd;         /* texto secundario */
+  --faint: #8a8a8a;         /* metadatos */
 
-  /* ==== Acentos: solo para datos y estados, nunca decoración ==== */
-  --color-violet: #9984d8;        /* datos, foco, el límite del mandato */
-  --color-violet-soft: rgba(153, 132, 216, 0.16);
-  --color-mint: #3fcb7f;          /* hecho, en vivo, dentro del mandato */
-  --color-mint-soft: rgba(63, 203, 127, 0.14);
-  --color-amber: #e3b34f;         /* espera a la persona, por verificar */
-  --color-amber-soft: rgba(227, 179, 79, 0.14);
-  --color-coral: #ef7a72;         /* bloqueado, falló */
-  --color-coral-soft: rgba(239, 122, 114, 0.14);
+  --belo: #5818d7;          /* morado de marca: etiquetas, acciones de marca */
+  --belo-soft: #d9c8ff;     /* texto sobre degradado, estado "confírmalo en belo" */
+  --belo-light: #9b6bff;    /* foco, barras de progreso */
+  --hecho: #4df0a8;         /* verde neón: hecho, conectado, ilustraciones */
+  --espera: #ffc24d;        /* ámbar: necesita a la persona */
+  --alerta: #ff6b7a;        /* rojo: bloqueado, falló, alerta de riesgo */
+  --alerta-texto: #ff8a96;
 
-  /* ==== Semánticos ==== */
-  --background: var(--color-void);
-  --surface: var(--color-carbon);
-  --foreground: var(--color-ink);
-  --muted: var(--color-ash);
-  --border: var(--color-hairline);
-  --focus: var(--color-violet);
+  /* Colores que usan las maquetas y DISENO.md no lista: se nombran aquí para no dejar hex sueltos */
+  --line-panel: #2e2e2e;          /* filas de saldos, pista de barras */
+  --belo-texto: #dcd2ff;          /* párrafos sobre el degradado */
+  --sobre-espera: #241800;        /* texto sobre ámbar (badge, etiqueta) */
+  --borde-espera: #3b2a12;        /* panel "espera tu OK" */
+  --aviso-fondo: #241b08;         /* aviso ámbar dentro de un panel */
+  --aviso-texto: #ffd98a;
+  --alerta-cuerpo: #e8c9ce;       /* párrafo dentro de la alerta de riesgo */
+  --linea-marca: rgba(255, 255, 255, 0.15);   /* borde izquierdo de la columna en el panel de marca */
+  --campo-marca-fondo: rgba(10, 4, 24, 0.6);   /* textarea sobre el degradado */
+  --campo-marca-borde: rgba(255, 255, 255, 0.2);
+  --fondo-caja-marca: rgba(0, 0, 0, 0.35);      /* cajas de monto sobre el degradado (reparto) */
+  --hecho-fondo: rgba(77, 240, 168, 0.06);     /* alcancía elegida en el mandato */
+  --circulo-vacio: #5a5a5a;                     /* radio sin elegir */
+  --borde-ok: #1e3d30;                          /* escenario de la simulación que alcanza */
+  --borde-aviso: #4a3a12;                       /* escenario que no alcanza */
+  --caja-ia: #1a1530;                           /* explicación y sugerencias de la IA */
+  --diagnostico-fondo: #1f1416;                 /* caja "Qué pasó" de una operación fallida */
+  --diagnostico-titulo: #ffb3bb;
+  --zona-borde: rgba(255, 255, 255, 0.35);      /* zona para soltar la factura */
+  --riel-texto: #bdb3e0;                        /* pasos del onboarding que no son el actual */
+  --riel-circulo: #5a4a8a;
 
-  /* ==== Tipografía ==== */
+  --grad-belo: linear-gradient(180deg, #0a0418 0%, #1c0a57 52%, #6a2eea 100%);
+  --grad-belo-aprobacion: linear-gradient(180deg, #0a0418 0%, #1c0a57 60%, #5a24cf 100%);
+  --grad-saldos: linear-gradient(180deg, #171717 0%, #171717 45%, #2a1270 100%);
+  --grad-alerta: linear-gradient(180deg, #2a0b12 0%, #171717 100%);
+  --borde-alerta: #5a1e28;
+  --franja-fondo: rgba(10, 4, 24, 0.55);         /* franja de 3 datos del panel de marca */
+  --franja-linea: rgba(255, 255, 255, 0.12);
+  --brillo-neon: drop-shadow(0 0 10px rgba(77, 240, 168, 0.45));
+  --brillo-neon-fuerte: drop-shadow(0 0 10px rgba(77, 240, 168, 0.5));
+  --brillo-alerta: drop-shadow(0 0 8px rgba(255, 107, 122, 0.5));
+
+  /* ==== Radios ==== */
+  --radio-panel: 28px;
+  --radio-pill: 100px;
+  --radio-etiqueta: 24px;
+  --radio-campo: 20px;      /* textarea del mandato */
+  --radio-caja: 16px;       /* avisos dentro de un panel, cajas del SVG */
+  --radio-control: 12px;    /* inputs chicos (las maquetas no fijan uno) */
+
+  /* ==== Tipografía: todo Inter, cifras tabulares ==== */
   --font-ui: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Cormorant Garamond", "EB Garamond", Georgia, serif;   /* sustituto de Alpha Lyrae */
-  --font-voice: "Lora", "Iowan Old Style", Georgia, serif;               /* la voz del agente */
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
 
-  --text-caption: 12px;
-  --text-label: 13px;
-  --text-body-sm: 14px;
+  --text-caption: 12px;     /* rótulos chicos, horas */
+  --text-meta: 14px;        /* metadatos, en --faint */
   --text-body: 16px;
-  --text-body-lg: 18px;
-  --text-voice: 20px;
-  --text-subheading: 24px;
-  --text-heading: 34px;
-  --text-display: 48px;
+  --text-destacado: 18px;
+  --text-fila: 19px;        /* explicación de cada movimiento del feed */
+  --text-boton: 15px;
+  --text-etiqueta: 14px;
+  --text-subheading: 24px;  /* títulos de panel lateral */
+  --text-h2: 30px;          /* h2 de panel: 28–34px */
+  --text-h2-grande: 34px;   /* monto de una factura */
+  --text-monto: 42px;       /* montos grandes: 40–44px */
+  --text-h1: 52px;          /* h1 de página */
+  --text-h1-resumen: 58px;  /* h1 del Resumen */
 
-  --tracking-ui: -0.03em;
+  --tracking-titulo: -0.05em;
+  --tracking-h2: -0.04em;
+  --tracking-monto: -0.04em;
+  --tracking-etiqueta: 0.07em;
+  --leading-titulo: 1.06;
+
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --weight-bold: 700;
 
   /* ==== Espaciado (base 4px) ==== */
   --space-4: 4px;
@@ -66,18 +103,24 @@
   --space-32: 32px;
   --space-40: 40px;
   --space-48: 48px;
+  --space-52: 52px;
   --space-56: 56px;
   --space-96: 96px;
 
-  /* ==== Radios: la tarjeta contiene, el botón es una herramienta ==== */
-  --radius-card: 16px;
-  --radius-control: 6px;
-  --radius-pill: 999px;
+  --pad-panel: 32px;
+  --pad-panel-marca: 48px;  /* 40–52px */
 
   /* ==== Layout ==== */
-  --page-max-width: 1200px;
+  --page-max-width: 1228px;   /* maquetas: 1180px de contenido + 24px de gutter por lado (border-box) */
+  --page-gutter: var(--space-24);
+  --content-narrow: 820px;
   --navbar-height: 64px;
-  --section-gap: 56px;
+  --tabbar-height: 64px;
+  --section-gap: 24px;        /* maquetas: 24px entre paneles */
+
+  /* ==== Foco (DISENO.md: accesibilidad) ==== */
+  --focus: var(--belo-light);
+  --focus-ring: 3px solid var(--belo-light);
 
   /* ==== Movimiento ==== */
   --transition-fast: 120ms ease;
@@ -85,4 +128,23 @@
 
   /* ==== Capas ==== */
   --z-navbar: 10;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --page-gutter: var(--space-16);
+    --section-gap: 16px;
+    --pad-panel: 24px;
+    --pad-panel-marca: 28px;
+  }
+}
+
+/* Celular: los títulos bajan para entrar en 2–3 líneas a 390px */
+@media (max-width: 480px) {
+  :root {
+    --text-h1: 38px;
+    --text-h1-resumen: 40px;
+    --text-monto: 40px;
+    --text-h2: 26px;
+  }
 }

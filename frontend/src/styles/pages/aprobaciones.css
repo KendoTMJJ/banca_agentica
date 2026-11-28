@@ -1,0 +1,578 @@
+/* =====================================================================
+   Aprobaciones (aprobaciones.dc.html y aprobar-movil.dc.html)
+   ===================================================================== */
+
+.aprobaciones__bandeja {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.aprobaciones__rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: var(--space-24);
+}
+
+.aprobaciones__vacio {
+  gap: var(--space-12);
+}
+
+/* ==== Variante 1: necesita tu OK (panel de marca a dos columnas) ==== */
+.aprobar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.aprobar__cuerpo {
+  border-radius: var(--radio-panel);
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24) var(--space-48);
+  padding: var(--pad-panel);
+}
+
+.aprobar__principal {
+  flex: 1 1 380px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.aprobar__ilustracion {
+  display: none;
+}
+
+.aprobar__trazo-blanco { stroke: var(--text); }
+.aprobar__trazo-violeta { stroke: var(--belo-light); }
+
+.aprobar__titulo {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+  text-wrap: balance;
+}
+
+.aprobar__monto {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-monto);
+  overflow-wrap: anywhere;
+}
+
+.aprobar__detalle {
+  color: var(--muted);
+}
+
+.aprobar__acciones {
+  margin-top: 6px;
+}
+
+.aprobar__acciones .boton {
+  padding-inline: 26px;
+}
+
+.aprobar__razones {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+
+.aprobar__razon {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.aprobar__rotulo {
+  font-size: var(--text-boton);
+  color: var(--belo-soft);
+}
+
+.aprobar__texto {
+  font-size: var(--text-destacado);
+}
+
+/* ==== Variantes 2 y 3: te toca a ti / confírmalo en belo (panel normal) ==== */
+.tarea {
+  gap: 14px;
+}
+
+.tarea__titulo {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+  text-wrap: balance;
+}
+
+.tarea__texto {
+  color: var(--muted);
+}
+
+.tarea__recibe {
+  font-size: var(--text-destacado);
+}
+
+.tarea__pasos {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 17px;
+}
+
+.tarea__nota {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.tarea__boton {
+  align-self: flex-start;
+}
+
+/* Barra de vencimiento de la cotización */
+.vence {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vence__fila {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.vence__fila strong {
+  color: var(--text);
+}
+
+.vence__barra {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--radio-pill);
+  background: var(--line-panel);
+  overflow: hidden;
+}
+
+.vence__barra::-webkit-progress-bar {
+  background: var(--line-panel);
+  border-radius: var(--radio-pill);
+}
+
+.vence__barra::-webkit-progress-value {
+  background: var(--belo-light);
+  border-radius: var(--radio-pill);
+}
+
+.vence__barra::-moz-progress-bar {
+  background: var(--belo-light);
+  border-radius: var(--radio-pill);
+}
+
+/* ==== Ya decidiste ==== */
+.decididas {
+  padding: var(--space-8) var(--space-8) 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.decididas__titulo {
+  margin-bottom: var(--space-8);
+  font-size: 22px;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
+}
+
+.decididas__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decididas__fila {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.decididas__fila:last-child {
+  border-bottom: 0;
+}
+
+.decididas__aprobada {
+  color: var(--hecho);
+  font-weight: var(--weight-semibold);
+}
+
+.decididas__rechazada {
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+}
+
+/* ==== Celular (aprobar-movil.dc.html): una aprobación por pantalla, botones a ancho completo ==== */
+.aprobaciones__movil {
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.volver {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radio-pill);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aprobaciones__posicion {
+  font-size: var(--text-boton);
+  color: var(--muted);
+}
+
+.aprobaciones__hueco {
+  width: 44px;
+}
+
+/* ==== Propuesta de reparto del sobrante (panel de marca) ==== */
+.reparto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.reparto__panel {
+  border-radius: var(--radio-panel);
+  background: var(--grad-belo);
+  padding: var(--space-40);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px var(--space-48);
+}
+
+.reparto__principal {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.reparto__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.reparto__ronda {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.reparto__titulo {
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+  text-wrap: balance;
+}
+
+.reparto-barra {
+  display: block;
+  width: 100%;
+  height: 16px;
+  border-radius: var(--radio-pill);
+  overflow: hidden;
+}
+
+.reparto-barra__ahorro { fill: var(--hecho); }
+.reparto-barra__cuenta { fill: var(--text); }
+
+.reparto__partes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--space-12);
+}
+
+.reparto__parte {
+  border-radius: var(--radio-campo);
+  background: var(--fondo-caja-marca);
+  padding: var(--space-16) 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reparto__destino {
+  font-size: var(--text-meta);
+}
+
+.reparto__destino--ahorro {
+  color: var(--hecho);
+}
+
+.reparto__monto {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+
+.reparto__nota {
+  font-size: 13px;
+  color: var(--belo-texto);
+}
+
+.reparto__acciones {
+  margin-top: var(--space-4);
+}
+
+.reparto__razones {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-left: 28px;
+  border-left: 1px solid var(--linea-marca);
+  min-width: 0;
+}
+
+.reparto__razon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reparto__razon .aprobar__texto {
+  margin-top: 6px;
+}
+
+.reparto__contexto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reparto__lista {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reparto__ajuste {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: var(--radio-campo);
+  background: var(--franja-fondo);
+}
+
+.reparto__ajuste-titulo {
+  font-size: var(--text-boton);
+}
+
+.reparto__fila-pct {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.reparto__etiqueta-campo {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.reparto__pedir {
+  align-self: flex-start;
+}
+
+.reparto__resumen-movil {
+  justify-content: space-between;
+  font-size: var(--text-meta);
+}
+
+.reparto__porque-movil {
+  padding: 14px var(--space-16);
+  border-radius: 18px;
+  background: var(--franja-fondo);
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-boton);
+}
+
+.reparto__pct-movil {
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.aprobar__porque-movil {
+  margin-top: var(--space-4);
+  padding: 14px var(--space-16);
+  border-radius: 18px;
+  background: var(--franja-fondo);
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-boton);
+}
+
+@media (max-width: 640px) {
+  .aprobaciones__movil {
+    display: flex;
+  }
+
+  /* El h1 sigue para lectores de pantalla; a la vista lo reemplaza "1 de N pendientes" */
+  .aprobaciones .encabezado {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .aprobaciones__bandeja {
+    gap: var(--space-16);
+  }
+
+  /* El h1 oculto y la acción de escritorio no ocupan lugar: sin hueco bajo "1 de N" */
+  .aprobaciones .encabezado-fila {
+    display: contents;
+  }
+
+  .aprobar__cuerpo {
+    padding: var(--space-20) 22px var(--space-24);
+  }
+
+  /* Reparto en el celular (reparto-movil.dc.html) */
+  .reparto__panel {
+    padding: 22px var(--space-20);
+    gap: var(--space-12);
+  }
+
+  .reparto__principal {
+    gap: var(--space-12);
+  }
+
+  .reparto__titulo {
+    font-size: 28px;
+    line-height: 1.1;
+    letter-spacing: -0.045em;
+  }
+
+  .reparto-barra {
+    height: 14px;
+  }
+
+  .reparto__resumen-movil,
+  .reparto__porque-movil,
+  .reparto__pct-movil {
+    display: flex;
+  }
+
+  .reparto__ronda {
+    font-size: 13px;
+  }
+
+  .reparto__acciones-movil {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .reparto__acciones-movil > .boton {
+    font-size: 17px;
+    padding: 15px;
+  }
+
+  .reparto__fila-movil {
+    display: flex;
+    gap: var(--space-8);
+  }
+
+  .reparto__fila-movil .boton {
+    flex: 1;
+    font-size: var(--text-body);
+    padding: 14px;
+  }
+
+  .aprobar__principal {
+    gap: var(--space-12);
+  }
+
+  /* Más chica que en la maqueta (110px): con la navbar y la barra inferior, así la aprobación
+     entera, botones incluidos, entra en la primera pantalla a 390×844 */
+  .aprobar__ilustracion {
+    display: block;
+    align-self: center;
+    width: auto;
+    height: 72px;
+    filter: var(--brillo-neon-fuerte);
+  }
+
+  .aprobar .etiqueta {
+    padding: 5px var(--space-12);
+    font-size: 13px;
+  }
+
+  .aprobar__titulo {
+    font-size: 30px;
+    letter-spacing: -0.045em;
+  }
+
+  .aprobar__monto {
+    font-size: 40px;
+  }
+
+  .aprobar__detalle {
+    font-size: var(--text-boton);
+  }
+
+  .aprobar__porque-movil {
+    display: flex;
+  }
+
+  .aprobar__acciones-movil {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .aprobar__acciones-movil .boton {
+    font-size: 17px;
+    padding: var(--space-16);
+  }
+
+  .tarea__boton {
+    align-self: stretch;
+  }
+}
