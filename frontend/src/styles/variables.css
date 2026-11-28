@@ -42,6 +42,8 @@
   --diagnostico-fondo: #1f1416;                 /* caja "Qué pasó" de una operación fallida */
   --diagnostico-titulo: #ffb3bb;
   --zona-borde: rgba(255, 255, 255, 0.35);      /* zona para soltar la factura */
+  --riel-texto: #bdb3e0;                        /* pasos del onboarding que no son el actual */
+  --riel-circulo: #5a4a8a;
 
   --grad-belo: linear-gradient(180deg, #0a0418 0%, #1c0a57 52%, #6a2eea 100%);
   --grad-belo-aprobacion: linear-gradient(180deg, #0a0418 0%, #1c0a57 60%, #5a24cf 100%);

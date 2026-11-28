@@ -1,5 +1,6 @@
 import { createBrowserRouter } from "react-router-dom";
 import RootLayout from "../layouts/RootLayout";
+import BienvenidaPage from "../pages/bienvenida/BienvenidaPage";
 import ActividadPage from "../pages/actividad/ActividadPage";
 import AprobacionesPage from "../pages/aprobaciones/AprobacionesPage";
 import DemoPage from "../pages/demo/DemoPage";
@@ -10,6 +11,8 @@ import NotFoundPage from "../pages/public/NotFoundPage";
 import ResumenPage from "../pages/resumen/ResumenPage";
 
 export const router = createBrowserRouter([
+  // ── Onboarding de primera vez: barra propia, sin el menú
+  { path: "/bienvenida/:paso?", element: <BienvenidaPage />, errorElement: <ErrorPage /> },
   // ── App de la persona
   {
     path: "/",

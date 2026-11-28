@@ -16,6 +16,7 @@ import { reglasService } from "../../services/reglas.service";
 import { agruparPorIngreso, type GrupoIngreso } from "../../utils/agrupar";
 import { equivalenteEnUsd, formatearHora, formatearMonto, formatearMontoCorto, formatearPorcentaje, nombreDestino } from "../../utils/formato";
 import { getErrorMessage } from "../../utils/getErrorMessage";
+import { onboardingCompleto } from "../../utils/onboarding";
 import { cotizacionDeBelo, venceEn } from "../../utils/resultado";
 
 const Sonrisa = () => (
@@ -408,6 +409,7 @@ const ResumenPage = () => {
   const operaciones = useConsulta(() => operacionesService.listar(undefined, 200), 5000);
   const alcancias = useConsulta(cuentaService.alcancias, 30000);
   const reglas = useConsulta(reglasService.obtener);
+  const [ofrecerBienvenida] = useState(() => !onboardingCompleto());
 
   const ops = operaciones.datos ?? [];
   // Lo más urgente primero: aprobar, después confirmar en belo, después mover a la alcancía.
@@ -418,6 +420,15 @@ const ResumenPage = () => {
 
   return (
     <div className='pagina resumen'>
+      {ofrecerBienvenida && (
+        <section className='panel oferta-bienvenida' aria-labelledby='titulo-bienvenida'>
+          <div className='oferta-bienvenida__texto'>
+            <h2 id='titulo-bienvenida' className='titulo-panel'>¿Primera vez? Armemos tu mandato</h2>
+            <p className='tarea__texto'>En cinco pasos le dices al agente qué puede hacer con tu plata, y lo pruebas antes de activarlo.</p>
+          </div>
+          <Link to='/bienvenida/1' className='boton boton--primario'>Empezar</Link>
+        </section>
+      )}
       {operaciones.error && <p className='aviso aviso--error'>{operaciones.error}</p>}
       {operaciones.cargando && !operaciones.datos && <div className='panel-marca esqueleto esqueleto--alto' aria-label='Cargando tu resumen…' />}
 
