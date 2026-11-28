@@ -216,7 +216,8 @@ const ConfirmarEnBelo = ({ op, simulado }: { op: Operacion; simulado: boolean })
       {vence && (
         <div className='vence'>
           <div className='vence__fila'>
-            <span>La cotización vence en</span>
+            {/* Solo una conversión tiene cotización; en un pago vence la aprobación en belo */}
+            <span>{op.tipo === "conversion" ? "La cotización vence en" : "Para confirmarlo te quedan"}</span>
             <strong className='cifra'>{vence.replace("vence en ", "")}</strong>
           </div>
           {progreso && (
