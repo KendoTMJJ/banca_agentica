@@ -7,6 +7,9 @@ Propone el pago de cada gasto fijo del mandato que todavía no está comprometid
 - Cada pendiente sale con su monto exacto, desde la cuenta operativa de su moneda
   (``cuenta_operativa``: ``USD → cuenta_usd``, ``ARS → cuenta_ars``, ``COP → cuenta_cop``…)
   hacia ``comercio:<nombre>``. Funciona igual en los 7 países.
+- Solo propone los gastos fijos que tienen ``destino`` (a dónde se transfiere en Belo: alias,
+  CBU, CVU, belotag o mail). Si falta, avisa y no lo propone: un pago sin destino no se puede
+  ejecutar y quedaría aprobado para siempre. El ejecutor toma la dirección del mandato.
 - Si el planificador definió un ``orden_pagos``, lo respeta. Los comercios del orden que no
   son gastos fijos del mandato se ignoran (el LLM no puede agregar pagos), y los gastos fijos
   que el orden no menciona van al final, por prioridad (no se pierde ninguno).
@@ -105,6 +108,11 @@ def proponer_pagos(
     for gasto in gastos:
         if gasto.comercio in ya_pagados:
             continue
+        if gasto.destino is None:
+            avisos.append(
+                f"No propongo el pago de {gasto.comercio}: falta a dónde pagarlo. "
+                "Elegí el destino en tu mandato (alias, CBU, CVU, belotag o mail).")
+            continue
         origen = cuenta_operativa(gasto.moneda)
         if origen is None:
             avisos.append(
@@ -122,7 +130,7 @@ def proponer_pagos(
                 destino=f"{PREFIJO_COMERCIO}{gasto.comercio}",
                 motivo=(
                     f"Pago tu gasto fijo de {gasto.comercio} de este mes: {gasto.monto} {gasto.moneda}, "
-                    f"desde {origen}, según tu mandato."
+                    f"desde {origen} a {gasto.destino.direccion} ({gasto.destino.tipo}), según tu mandato."
                 ),
             )
         )
