@@ -79,6 +79,7 @@ def cuenta_operativa(moneda: Moneda | str) -> str:
 class Agente(StrEnum):
     INGRESOS = "ingresos"
     PAGOS = "pagos"
+    REPARTO = "reparto"  # reparte el sobrante del mes entre ahorro y liquidez (lo aprueba la persona)
     RIESGO = "riesgo"
 
 
@@ -138,7 +139,12 @@ TRANSICIONES_VALIDAS: dict[EstadoOperacion, set[EstadoOperacion]] = {
     # Las resuelve el verificador al leer Belo: completada → ejecutada; rechazada o vencida → fallida.
     EstadoOperacion.ESPERANDO_CONFIRMACION: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
     EstadoOperacion.ESPERANDO_PERSONA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
-    EstadoOperacion.DESCONOCIDA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
+    # Timeout al confirmar: si Belo dice que espera la aprobación de la persona, se vuelve a esperar.
+    EstadoOperacion.DESCONOCIDA: {
+        EstadoOperacion.ESPERANDO_CONFIRMACION,
+        EstadoOperacion.EJECUTADA,
+        EstadoOperacion.FALLIDA,
+    },
 }
 
 ESTADOS_FINALES = {
@@ -243,14 +249,21 @@ class MontoConMoneda(BaseModel):
         return validar_monto(valor)
 
 
+# Campos del mandato que ya no existen. Las reglas guardadas antes los traen: se descartan al cargar.
+# - destino_ahorro: antes de las alcancías (era rendimiento_usdc).
+# - ahorro_minimo / ahorro_maximo / porcentaje_ahorro: antes del reparto del sobrante. El ahorro
+#   ya no es un porcentaje del cobro: lo propone el agente de reparto y lo aprueba la persona.
+CAMPOS_OBSOLETOS_INGRESOS = frozenset({"destino_ahorro", "ahorro_minimo", "ahorro_maximo", "porcentaje_ahorro"})
+
+
 class ReglasIngresos(BaseModel):
-    """Impuestos: obligación, valor exacto. Ahorro: RANGO donde elige el planificador;
-    `porcentaje_ahorro` es el valor del plan de respaldo (sin LLM)."""
+    """Impuestos: obligación, valor exacto del mandato.
+
+    El ahorro NO es un porcentaje fijo: después de los gastos fijos, el agente de reparto propone
+    cuánto del sobrante va a la alcancía de ahorro y la persona lo aprueba, lo ajusta o lo rechaza.
+    """
 
     porcentaje_impuestos: Decimal = Field(default=Decimal(20), ge=0, le=100)
-    ahorro_minimo: Decimal = Field(default=Decimal(10), ge=0, le=100)
-    ahorro_maximo: Decimal = Field(default=Decimal(25), ge=0, le=100)
-    porcentaje_ahorro: Decimal = Field(default=Decimal(10), ge=0, le=100)
     # Ids de las alcancías de Belo a las que van los impuestos y el ahorro (las elige la persona;
     # las de la demo son las del simulador). La plata la mueve ella: el MCP no puede.
     alcancia_impuestos: str = Field(default="1", min_length=1, max_length=64)
@@ -259,16 +272,10 @@ class ReglasIngresos(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _formato_anterior(cls, datos):
-        """Reglas guardadas antes de los rangos: el rango queda fijo en su porcentaje
-        (se conserva exactamente el comportamiento que la persona había aprobado).
-        Antes de las alcancías: ``destino_ahorro`` (rendimiento_usdc) ya no existe y se descarta."""
+        """Reglas guardadas con campos que ya no existen: se descartan (ver CAMPOS_OBSOLETOS_INGRESOS)."""
         if not isinstance(datos, dict):
             return datos
-        datos = {k: v for k, v in datos.items() if k != "destino_ahorro"}
-        if "porcentaje_ahorro" in datos and "ahorro_minimo" not in datos and "ahorro_maximo" not in datos:
-            datos = {
-                **datos, "ahorro_minimo": datos["porcentaje_ahorro"], "ahorro_maximo": datos["porcentaje_ahorro"]}
-        return datos
+        return {k: v for k, v in datos.items() if k not in CAMPOS_OBSOLETOS_INGRESOS}
 
     @property
     def destino_ahorro(self) -> str:
@@ -289,15 +296,6 @@ class ReglasIngresos(BaseModel):
             raise ValueError("Los impuestos y el ahorro tienen que ir a alcancías distintas")
         return self
 
-    @model_validator(mode="after")
-    def _rangos_coherentes(self):
-        if not self.ahorro_minimo <= self.porcentaje_ahorro <= self.ahorro_maximo:
-            raise ValueError(
-                "El ahorro debe cumplir: mínimo <= porcentaje de respaldo <= máximo")
-        if self.porcentaje_impuestos + self.ahorro_maximo > 100:
-            raise ValueError(
-                "Impuestos + ahorro máximo no pueden superar el 100% del ingreso")
-        return self
 
 
 class TipoDestino(StrEnum):

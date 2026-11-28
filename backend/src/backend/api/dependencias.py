@@ -24,10 +24,15 @@ def es_flujo_no_encontrado(error: Exception) -> bool:
     return type(error).__name__ == "FlujoNoEncontrado"
 
 
+def es_sin_propuesta_pendiente(error: Exception) -> bool:
+    return type(error).__name__ == "SinPropuestaPendiente"
+
+
 class Flujo(Protocol):
     def iniciar(self, evento: dict) -> str: ...
     def reanudar(self, thread_id: str) -> None: ...
     def estado(self, thread_id: str) -> dict: ...
+    def responder_reparto(self, thread_id: str, pedido: dict) -> None: ...
     def reiniciar(self) -> int: ...
 
 
@@ -47,6 +52,9 @@ class FlujoProvisional:
         return None
 
     def estado(self, thread_id: str) -> dict:
+        raise FlujoNoEncontrado(f"No hay un flujo con thread_id {thread_id} (grafo no conectado)")
+
+    def responder_reparto(self, thread_id: str, pedido: dict) -> None:
         raise FlujoNoEncontrado(f"No hay un flujo con thread_id {thread_id} (grafo no conectado)")
 
     def reiniciar(self) -> int:
@@ -69,6 +77,9 @@ class FlujoGrafo:
 
     def estado(self, thread_id: str) -> dict:
         return self._grafo.estado_flujo(thread_id)
+
+    def responder_reparto(self, thread_id: str, pedido: dict) -> None:
+        self._grafo.responder_reparto(thread_id, pedido)
 
     def reiniciar(self) -> int:
         """Borra todos los checkpoints (con la API pública del checkpointer). Devuelve cuántos flujos."""

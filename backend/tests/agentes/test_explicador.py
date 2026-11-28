@@ -98,7 +98,8 @@ def test_explicacion_completa_de_un_ingreso(ingreso, operacion):
     e = explicar_ingreso(ingreso, ops, con_ia=False, belo=BeloCotiza())
     tipos = [v.tipo for v in e.visuales]
     assert tipos[0] == "reparto" and tipos[-1] == "cambios_por_cuenta"
-    assert tipos.count("decision") == tipos.count("linea_tiempo") == 4 and tipos.count("rango") == 1
+    assert tipos.count("decision") == tipos.count("linea_tiempo") == 4
+    assert tipos.count("rango") == 0   # el ahorro ya no tiene rango: lo aprueba la persona
     assert set(e.frases) == {op.id for op in ops}
 
 
@@ -111,7 +112,7 @@ def test_reparto_suma_lo_apartado_y_deja_el_resto(ingreso, operacion):
 
 
 def test_lo_bloqueado_no_cuenta_en_el_reparto(ingreso, operacion):
-    bloqueada = operacion("ahorro_rendimiento", "900.00", estado="bloqueada", regla="ingresos.ahorro_fuera_de_rango",
+    bloqueada = operacion("ahorro_rendimiento", "900.00", estado="bloqueada", regla="ingresos.alcancia_distinta",
                           destino="rendimiento_usdc")
     assert ex.visual_reparto(ingreso, [bloqueada]).partes == []
 
@@ -187,13 +188,13 @@ def test_el_catalogo_cubre_todas_las_reglas_del_motor():
     assert reglas_del_motor <= set(ex.POR_QUE), reglas_del_motor - set(ex.POR_QUE)
 
 
-def test_rango_del_ahorro(ingreso, operacion):
-    _, ahorro, *_ = ingreso_completo(operacion)
-    rango = ex.visual_rango(ahorro, ingreso, Reglas())
-    assert (rango.minimo, rango.maximo, rango.elegido) == (Decimal(10), Decimal(25), Decimal("15.00"))
-    assert "holgado" in rango.razon
-    impuestos = operacion("separar_impuestos", "5.00", thread_id="x", ingreso_id=None)
-    assert ex.visual_rango(impuestos, ingreso, Reglas()) is None
+def test_el_ahorro_del_reparto_se_explica_con_sus_reglas(ingreso, operacion):
+    ahorro = operacion("ahorro_rendimiento", "150.00", destino="2", agente="reparto",
+                       regla="reparto.dentro_del_sobrante")
+    e = explicar_operacion(ahorro, ingreso, con_ia=False, belo=BeloCotiza())
+    decision = visuales(e, "decision")[0]
+    assert "sobró" in decision.por_que
+    assert visuales(e, "rango") == []
 
 
 def test_linea_de_tiempo_dice_quien_decidio_cada_paso(operacion):
@@ -252,7 +253,7 @@ def test_explicar_una_operacion(ingreso, operacion):
     _, ahorro, *_ = ingreso_completo(operacion)
     e = explicar_operacion(ahorro, ingreso, con_ia=False, belo=BeloCotiza())
     assert e.titulo == "Ahorro: 150 USD"
-    assert [v.tipo for v in e.visuales] == ["decision", "rango", "linea_tiempo", "cambios_por_cuenta"]
+    assert [v.tipo for v in e.visuales] == ["decision", "linea_tiempo", "cambios_por_cuenta"]
     assert e.resumen == e.frases[ahorro.id]
 
 

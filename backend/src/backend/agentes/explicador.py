@@ -90,6 +90,10 @@ class VisualDecision(BaseModel):
 
 
 class VisualRango(BaseModel):
+    """OBSOLETO: el ahorro ya no tiene un rango en el mandato (lo propone el agente de reparto y lo
+    aprueba la persona). Se mantiene el tipo para no romper el contrato con el frontend, pero ya no
+    se genera."""
+
     tipo: Literal["rango"] = "rango"
     operacion_id: str
     minimo: Decimal
@@ -142,7 +146,9 @@ POR_QUE: dict[str, str] = {
     "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tu mandato no reparte automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
     "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tu mandato.",
-    "ingresos.ahorro_fuera_de_rango": "El ahorro propuesto quedaba fuera del rango que definiste.",
+    "reparto.dentro_del_sobrante": "Ahorra solo de lo que sobró después de impuestos, gastos fijos y colchón, como aprobaste.",
+    "reparto.supera_el_sobrante": "El ahorro superaba lo que sobró después de impuestos, gastos fijos y colchón.",
+    "reparto.sin_datos": "No se pudo calcular cuánto sobró: faltaba el saldo o la cotización.",
     "conversion.destino": "La conversión iba a una cuenta que no es tuya en moneda local.",
     "conversion.moneda": "Solo se convierte de dólares a tu moneda local.",
     "conversion.gastos_fijos": "Convierte solo lo necesario para tus gastos fijos del mes.",
@@ -270,16 +276,6 @@ def visual_decision(op: Operacion, reglas: Reglas, cotizaciones: dict[str, Decim
     )
 
 
-def visual_rango(op: Operacion, ingreso: Ingreso | None, reglas: Reglas) -> VisualRango | None:
-    if op.tipo != TipoOperacion.AHORRO_RENDIMIENTO or ingreso is None:
-        return None
-    elegido = _pct(op.monto, ingreso.monto)
-    if elegido is None:
-        return None
-    return VisualRango(operacion_id=op.id, minimo=reglas.ingresos.ahorro_minimo,
-                       maximo=reglas.ingresos.ahorro_maximo, elegido=elegido, razon=_limpiar(op.motivo, 300))
-
-
 def visual_linea_tiempo(op: Operacion, eventos: list[EventoBitacora]) -> VisualLineaTiempo:
     pasos: list[Paso] = []
     for evento in eventos:
@@ -391,17 +387,39 @@ def frase_plantilla(op: Operacion, ingreso: Ingreso | None, decision: VisualDeci
         EstadoOperacion.APROBADA: f"Voy a {accion}; está aprobado y en camino.",
         EstadoOperacion.PROPUESTA: f"Propuse {accion}; falta que lo revise el motor.",
         EstadoOperacion.EJECUTANDO: f"Estoy enviando a Belo la orden de {accion}.",
-        EstadoOperacion.FALLIDA: f"No se pudo {accion}: Belo lo rechazó y no se movió dinero.",
+        EstadoOperacion.ESPERANDO_CONFIRMACION: (
+            f"Para {accion}, Belo te pidió que lo confirmes en su app; en cuanto lo hagas, sigo solo."),
+        EstadoOperacion.ESPERANDO_PERSONA: (
+            f"Para {accion}, mueve el dinero a tu alcancía desde la app de Belo; lo verifico solo."),
+        EstadoOperacion.FALLIDA: _frase_fallida(op, accion),
         EstadoOperacion.DESCONOCIDA: f"Estoy verificando con Belo si se llegó a {accion}.",
     }
     return textos.get(estado, f"{accion[0].upper()}{accion[1:]}.")
 
 
+MOTIVOS_FALLA = {
+    "rechazada": "lo rechazaste en Belo",
+    "vencida": "venció sin que lo confirmaras en Belo",
+    "saldo_insuficiente": "al confirmarlo no alcanzó el saldo",
+}
+
+
+def _frase_fallida(op: Operacion, accion: str) -> str:
+    """Por qué no se hizo, según lo que respondió Belo. Siempre: no se movió dinero."""
+    motivo = MOTIVOS_FALLA.get(str((op.resultado or {}).get("error") or ""), "Belo no lo completó")
+    return f"No se pudo {accion}: {motivo}, y no se movió dinero."
+
+
 def _conteo(operaciones: list[Operacion]) -> dict[str, int]:
-    conteo = {"solas": 0, "aprobaste": 0, "esperan": 0, "bloqueadas": 0, "rechazaste": 0, "en_curso": 0, "fallidas": 0}
+    conteo = {"solas": 0, "aprobaste": 0, "esperan": 0, "confirmar": 0, "alcancia": 0, "bloqueadas": 0,
+              "rechazaste": 0, "en_curso": 0, "fallidas": 0}
     for op in operaciones:
         if op.estado == EstadoOperacion.REQUIERE_APROBACION:
             conteo["esperan"] += 1
+        elif op.estado == EstadoOperacion.ESPERANDO_CONFIRMACION:
+            conteo["confirmar"] += 1
+        elif op.estado == EstadoOperacion.ESPERANDO_PERSONA:
+            conteo["alcancia"] += 1
         elif op.estado == EstadoOperacion.BLOQUEADA:
             conteo["bloqueadas"] += 1
         elif op.estado == EstadoOperacion.RECHAZADA:
@@ -419,6 +437,8 @@ def resumen_plantilla(conteo: dict[str, int]) -> str:
     textos = {   # (singular, plural)
         "solas": ("{n} salió solo", "{n} salieron solos"), "aprobaste": ("{n} lo aprobaste tú", "{n} los aprobaste tú"),
         "esperan": ("{n} espera tu aprobación", "{n} esperan tu aprobación"),
+        "confirmar": ("{n} espera que lo confirmes en Belo", "{n} esperan que los confirmes en Belo"),
+        "alcancia": ("{n} espera que lo muevas a tu alcancía", "{n} esperan que los muevas a tus alcancías"),
         "bloqueadas": ("{n} se bloqueó", "{n} se bloquearon"), "rechazaste": ("{n} lo rechazaste", "{n} los rechazaste"),
         "en_curso": ("{n} sigue en curso", "{n} siguen en curso"),
         "fallidas": ("{n} falló sin mover dinero", "{n} fallaron sin mover dinero"),
@@ -618,8 +638,6 @@ def _explicar(ingreso: Ingreso | None, operaciones: list[Operacion], titulo: str
         decisiones[op.id] = decision
         frases[op.id] = frase_plantilla(op, ingreso, decision)
         visuales.append(decision)
-        if (rango := visual_rango(op, ingreso, reglas)) is not None:
-            visuales.append(rango)
         visuales.append(visual_linea_tiempo(op, eventos))
     if (cambios := visual_cambios(operaciones)) is not None:
         visuales.append(cambios)

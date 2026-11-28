@@ -1,0 +1,46 @@
+{
+  "_nota": "Historial 100% ficticio de Valentina para la demo. Cada movimiento dice en qué mes (meses_atras: 0 = este mes) y qué día ocurrió; la fecha real se calcula al leerlo, así que la demo funciona cualquier día. Este mes no tiene cobros: el de la demo es el primero. Agencia Lumen suele pagar tarde (su factura vence el 10).",
+  "version": 1,
+  "acuerdos_de_cobro": {
+    "_nota": "Qué día del mes quedó en pagar cada cliente (lo que diría su factura). Sirve para medir atrasos.",
+    "Estudio Norte": 3,
+    "Agencia Lumen": 10,
+    "Taller Sur": 20
+  },
+  "movimientos": [
+    {"meses_atras": 3, "dia": 3,  "tipo": "deposito", "moneda": "USD", "monto": "1000.00", "contraparte": "Estudio Norte"},
+    {"meses_atras": 3, "dia": 4,  "tipo": "conversion", "moneda": "USD", "monto": "400.00", "moneda_destino": "ARS", "monto_destino": "452000.00"},
+    {"meses_atras": 3, "dia": 5,  "tipo": "transferencia", "moneda": "ARS", "monto": "350000.00", "destino": "depto.palermo.alquiler", "contraparte": "Alquiler depto"},
+    {"meses_atras": 3, "dia": 6,  "tipo": "transferencia", "moneda": "ARS", "monto": "30000.00", "destino": "gimnasio.barrio.cuota", "contraparte": "Gimnasio del barrio"},
+    {"meses_atras": 3, "dia": 8,  "tipo": "transferencia", "moneda": "ARS", "monto": "25000.00", "destino": "fibra.hogar.internet", "contraparte": "Fibra Hogar"},
+    {"meses_atras": 3, "dia": 12, "tipo": "transferencia", "moneda": "USD", "monto": "9.99", "destino": "cobros@streamingplus.example", "contraparte": "Streaming Plus"},
+    {"meses_atras": 3, "dia": 14, "tipo": "transferencia", "moneda": "USD", "monto": "22.99", "destino": "facturacion@adobe.example", "contraparte": "Adobe"},
+    {"meses_atras": 3, "dia": 17, "tipo": "deposito", "moneda": "USD", "monto": "800.00", "contraparte": "Agencia Lumen"},
+    {"meses_atras": 3, "dia": 22, "tipo": "deposito", "moneda": "USD", "monto": "450.00", "contraparte": "Taller Sur"},
+    {"meses_atras": 3, "dia": 23, "tipo": "ahorro", "moneda": "USD", "monto": "380.00", "destino": "alcancia:2", "contraparte": "Alcancía Ahorro"},
+
+    {"meses_atras": 2, "dia": 3,  "tipo": "deposito", "moneda": "USD", "monto": "1000.00", "contraparte": "Estudio Norte"},
+    {"meses_atras": 2, "dia": 4,  "tipo": "conversion", "moneda": "USD", "monto": "400.00", "moneda_destino": "ARS", "monto_destino": "456000.00"},
+    {"meses_atras": 2, "dia": 5,  "tipo": "transferencia", "moneda": "ARS", "monto": "350000.00", "destino": "depto.palermo.alquiler", "contraparte": "Alquiler depto"},
+    {"meses_atras": 2, "dia": 6,  "tipo": "transferencia", "moneda": "ARS", "monto": "30000.00", "destino": "gimnasio.barrio.cuota", "contraparte": "Gimnasio del barrio"},
+    {"meses_atras": 2, "dia": 8,  "tipo": "transferencia", "moneda": "ARS", "monto": "25000.00", "destino": "fibra.hogar.internet", "contraparte": "Fibra Hogar"},
+    {"meses_atras": 2, "dia": 12, "tipo": "transferencia", "moneda": "USD", "monto": "9.99", "destino": "cobros@streamingplus.example", "contraparte": "Streaming Plus"},
+    {"meses_atras": 2, "dia": 14, "tipo": "transferencia", "moneda": "USD", "monto": "22.99", "destino": "facturacion@adobe.example", "contraparte": "Adobe"},
+    {"meses_atras": 2, "dia": 19, "tipo": "deposito", "moneda": "USD", "monto": "800.00", "contraparte": "Agencia Lumen"},
+    {"meses_atras": 2, "dia": 25, "tipo": "deposito", "moneda": "USD", "monto": "300.00", "contraparte": "Taller Sur"},
+    {"meses_atras": 2, "dia": 26, "tipo": "ahorro", "moneda": "USD", "monto": "300.00", "destino": "alcancia:2", "contraparte": "Alcancía Ahorro"},
+
+    {"meses_atras": 1, "dia": 3,  "tipo": "deposito", "moneda": "USD", "monto": "1000.00", "contraparte": "Estudio Norte"},
+    {"meses_atras": 1, "dia": 4,  "tipo": "conversion", "moneda": "USD", "monto": "400.00", "moneda_destino": "ARS", "monto_destino": "460000.00"},
+    {"meses_atras": 1, "dia": 5,  "tipo": "transferencia", "moneda": "ARS", "monto": "350000.00", "destino": "depto.palermo.alquiler", "contraparte": "Alquiler depto"},
+    {"meses_atras": 1, "dia": 6,  "tipo": "transferencia", "moneda": "ARS", "monto": "30000.00", "destino": "gimnasio.barrio.cuota", "contraparte": "Gimnasio del barrio"},
+    {"meses_atras": 1, "dia": 8,  "tipo": "transferencia", "moneda": "ARS", "monto": "25000.00", "destino": "fibra.hogar.internet", "contraparte": "Fibra Hogar"},
+    {"meses_atras": 1, "dia": 12, "tipo": "transferencia", "moneda": "USD", "monto": "9.99", "destino": "cobros@streamingplus.example", "contraparte": "Streaming Plus"},
+    {"meses_atras": 1, "dia": 14, "tipo": "transferencia", "moneda": "USD", "monto": "22.99", "destino": "facturacion@adobe.example", "contraparte": "Adobe"},
+    {"meses_atras": 1, "dia": 15, "tipo": "deposito", "moneda": "USD", "monto": "800.00", "contraparte": "Agencia Lumen"},
+    {"meses_atras": 1, "dia": 20, "tipo": "deposito", "moneda": "USD", "monto": "520.00", "contraparte": "Taller Sur"},
+    {"meses_atras": 1, "dia": 21, "tipo": "ahorro", "moneda": "USD", "monto": "420.00", "destino": "alcancia:2", "contraparte": "Alcancía Ahorro"},
+
+    {"meses_atras": 0, "dia": 1,  "tipo": "transferencia", "moneda": "ARS", "monto": "30000.00", "destino": "gimnasio.barrio.cuota", "contraparte": "Gimnasio del barrio", "_nota": "Valentina lo pagó a mano en la app de Belo: el agente no debe pagarlo otra vez."}
+  ]
+}

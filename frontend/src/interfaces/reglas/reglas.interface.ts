@@ -5,9 +5,10 @@ export interface MontoConMoneda {
   moneda: string;
 }
 
-/** A dónde se transfiere un gasto fijo en belo (espejo de DestinoPago en core/modelos.py). */
-export type TipoDestino = "ALIAS" | "CBU" | "CVU" | "BELOTAG" | "EMAIL";
+export const TIPOS_DESTINO = ["ALIAS", "CBU", "CVU", "BELOTAG", "EMAIL"] as const;
+export type TipoDestino = (typeof TIPOS_DESTINO)[number];
 
+/** A dónde se le paga en Belo. Sin destino, el agente no propone ese pago. */
 export interface DestinoPago {
   direccion: string;
   tipo: TipoDestino;
@@ -27,9 +28,9 @@ export interface Reglas {
   moneda_local: string;
   ingresos: {
     porcentaje_impuestos: string;
-    ahorro_minimo: string;
-    ahorro_maximo: string;
-    porcentaje_ahorro: string;
+    /** Ids de las alcancías de Belo (la persona mueve la plata; el agente lo verifica). */
+    alcancia_impuestos: string;
+    alcancia_ahorro: string;
     [extra: string]: unknown;
   };
   pagos: {

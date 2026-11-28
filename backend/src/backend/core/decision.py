@@ -14,6 +14,7 @@ from backend import config
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core._llaves import LLAVE_MOTOR, LLAVE_PERSONA
 from backend.core.bitacora import registrar_evento
+from backend.core.historial import pagos_fuera_actuales
 from backend.core.ingresos import obtener_ingreso
 from backend.core.maquina_estados import aplicar_decision, transicionar
 from backend.core.modelos import (
@@ -30,6 +31,7 @@ from backend.core.modelos import (
 from backend.core.operaciones import listar_operaciones, obtener_operacion
 from backend.core.reglas import (
     ContextoEvaluacion,
+    calcular_sobrante,
     contexto_desde_base,
     es_del_mes,
     evaluar,
@@ -130,8 +132,12 @@ def _avisar_cotizacion(op_id: str, cotizacion: Cotizacion) -> None:
 
 
 def contexto_del_nucleo(reglas: Reglas, cotizaciones: dict[str, Decimal], *, confiable: bool,
-                        ingreso: Ingreso | None = None, operacion_id: str | None = None) -> ContextoEvaluacion:
+                        ingreso: Ingreso | None = None, operacion_id: str | None = None,
+                        belo=None) -> ContextoEvaluacion:
     """EL lugar donde se arma el contexto: lo usan el motor y tope_conversion_actual().
+
+    Con ``belo`` se suman los gastos fijos que la persona ya pagó este mes por su cuenta
+    (``core.historial.pagos_fuera_actuales``): no se pagan dos veces.
 
     Lo ya comprometido en otra moneda (cambio de país en el mes) se suma con un valor aproximado;
     la moneda local del mandato usa la cotización indicada.
@@ -139,6 +145,7 @@ def contexto_del_nucleo(reglas: Reglas, cotizaciones: dict[str, Decimal], *, con
     return contexto_desde_base(
         reglas, cotizaciones, ingreso=ingreso, operacion_id=operacion_id, cotizacion_confiable=confiable,
         cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
+        pagos_fuera=pagos_fuera_actuales(reglas, belo) if belo is not None else None,
     )
 
 
@@ -166,11 +173,41 @@ def tope_conversion_actual(reglas: Reglas, saldos: list[Saldo], belo=None,
     if tasa is None:
         return TopeConversion(None, None, cotizacion, {})
     try:
-        contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=True)
+        contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=True, belo=belo or obtener_belo())
     except ValueError:
         return TopeConversion(None, tasa, cotizacion, {}, falta_cotizacion=True)
     return TopeConversion(tope_conversion(reglas, saldos, contexto, moneda_origen), tasa, cotizacion,
                           contexto.salidas_en_curso)
+
+
+class Sobrante(NamedTuple):
+    """Cuánto sobra de un ingreso ahora y con qué datos se calculó (para que el agente avise)."""
+
+    monto: Decimal | None          # en la moneda del ingreso; None si no se pudo calcular
+    moneda: Moneda | None
+    cotizacion: Cotizacion | None  # la que dio Belo (None si no hacía falta leerla)
+    motivo: str | None = None      # por qué no se pudo calcular
+
+
+def sobrante_actual(ingreso_id: str, reglas: Reglas, saldos: list[Saldo], belo=None) -> Sobrante:
+    """El sobrante de un ingreso, calculado igual que lo calcula el motor (un solo cálculo).
+
+    Sin cotización confiable se calcula con la de respaldo para poder proponer; el motor igual
+    decide con la real. Los agentes usan esto y nunca arman su propio contexto.
+    """
+    ingreso = obtener_ingreso(ingreso_id)
+    if ingreso is None:
+        return Sobrante(None, None, None, "el ingreso no está registrado")
+    cotizacion = obtener_cotizaciones(belo or obtener_belo(), reglas.moneda_local)
+    cotizaciones = cotizacion.cotizaciones if cotizacion.confiable else cotizaciones_respaldo(reglas.moneda_local)
+    try:
+        contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=True, ingreso=ingreso,
+                                       belo=belo or obtener_belo())
+    except ValueError:
+        return Sobrante(None, ingreso.moneda, cotizacion, "falta una cotización para sumar lo comprometido del mes")
+    monto = calcular_sobrante(reglas, saldos, contexto, ingreso)
+    motivo = None if monto is not None else "falta el saldo de la cuenta o la cotización"
+    return Sobrante(monto, ingreso.moneda, cotizacion, motivo)
 
 
 _candado_motor = threading.Lock()
@@ -218,7 +255,7 @@ def _decidir(op_id: str, belo) -> Operacion:
     _avisar_cotizacion(op_id, cotizacion)
     ingreso = obtener_ingreso(operacion.ingreso_id) if operacion.ingreso_id else None
     contexto = contexto_del_nucleo(reglas, cotizaciones, confiable=cotizacion.confiable,
-                                   ingreso=ingreso, operacion_id=op_id)
+                                   ingreso=ingreso, operacion_id=op_id, belo=belo)
     decision = evaluar(operacion, reglas, saldos, contexto)
     try:
         return aplicar_decision(op_id, decision, llave=LLAVE_MOTOR)

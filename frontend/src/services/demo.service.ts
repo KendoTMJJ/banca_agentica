@@ -17,6 +17,11 @@ export const demoService = {
   moverAAlcancia: async (alcanciaId: string, monto: string): Promise<void> => {
     await api.post("/demo/belo/alcancia", { alcancia_id: alcanciaId, monto });
   },
+  /** Revisa en Belo lo que espera a la persona (confirmaciones y alcancías) y sigue el flujo. */
+  verificar: async (): Promise<{ cerradas: unknown[]; pendientes: number; belo_respondio: boolean }> => {
+    const { data } = await api.post("/verificacion");
+    return data;
+  },
   fallas: async (modo: ModoFalla): Promise<void> => {
     await api.post("/demo/fallas", { modo });
   },

@@ -3,7 +3,8 @@
 Propone el pago de cada gasto fijo del mandato que todavía no está comprometido este mes:
 
 - Lee ``obtener_reglas().pagos.gastos_fijos`` y descarta los de ``comercios_pagados_en_mes()``
-  (pagados, en curso o esperando aprobación).
+  (pagados, en curso o esperando aprobación) y los que la persona ya pagó este mes por su cuenta
+  en Belo (``core.historial.pagos_fuera_actuales``), con un aviso para cada uno.
 - Cada pendiente sale con su monto exacto, desde la cuenta operativa de su moneda
   (``cuenta_operativa``: ``USD → cuenta_usd``, ``ARS → cuenta_ars``, ``COP → cuenta_cop``…)
   hacia ``comercio:<nombre>``. Funciona igual en los 7 países.
@@ -31,6 +32,9 @@ from uuid import NAMESPACE_URL, uuid5
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
+from backend.belo import obtener_belo
+from backend.config import zona_horaria
+from backend.core.historial import pagos_fuera_actuales
 from backend.core.modelos import (
     Agente,
     ClaveReutilizada,
@@ -199,8 +203,13 @@ def nodo_pagos(estado: dict, config: RunnableConfig) -> dict:
     reglas = obtener_reglas()
     avisos: list[str] = []
     orden = _leer_orden(estado, avisos)
+    fuera = pagos_fuera_actuales(reglas, obtener_belo())   # solo lectura
+    for pago in fuera:
+        avisos.append(f"{pago.comercio} ya lo pagaste por tu cuenta en Belo el "
+                      f"{pago.fecha.astimezone(zona_horaria()):%d/%m} ({pago.monto} {pago.moneda}): "
+                      "no lo pago otra vez.")
     propuesta = proponer_pagos(
-        reglas, comercios_pagados_en_mes(), thread_id, orden)
+        reglas, comercios_pagados_en_mes() | {p.comercio for p in fuera}, thread_id, orden)
     avisos.extend(propuesta.avisos)
     guardadas = _guardar(propuesta.operaciones, avisos)
     return {

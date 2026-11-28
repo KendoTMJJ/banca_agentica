@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useConsulta } from "../../hooks/useConsulta";
-import type { GastoFijo, MontoConMoneda, Reglas } from "../../interfaces/reglas/reglas.interface";
+import type { Alcancia } from "../../interfaces/cuenta/cuenta.interface";
+import { TIPOS_DESTINO } from "../../interfaces/reglas/reglas.interface";
+import type { GastoFijo, MontoConMoneda, Reglas, TipoDestino } from "../../interfaces/reglas/reglas.interface";
+import { cuentaService } from "../../services/cuenta.service";
 import { reglasService } from "../../services/reglas.service";
 import { formatearMonto, formatearPorcentaje } from "../../utils/formato";
 import { getErrorMessage } from "../../utils/getErrorMessage";
@@ -9,17 +12,20 @@ const MONEDAS_LOCALES = ["ARS", "BRL", "COP", "PEN", "MXN", "CLP", "BOB"];
 const MONEDAS = ["USD", ...MONEDAS_LOCALES];
 
 /** El mandato en palabras, como lo leería Valentina. */
-function enPalabras(r: Reglas): string[] {
+function enPalabras(r: Reglas, alcancias: Alcancia[]): string[] {
   const p = r.pagos;
   const colchon = r.seguridad.saldo_minimo[0];
+  const nombre = (id: string) => alcancias.find((a) => a.id === id)?.nombre ?? `la alcancía ${id}`;
+  const sinDestino = p.gastos_fijos.filter((g) => !g.destino?.direccion).map((g) => g.comercio.replaceAll("_", " "));
   return [
-    `Aparta el ${formatearPorcentaje(r.ingresos.porcentaje_impuestos)} de cada cobro para impuestos.`,
-    `Ahorra entre el ${formatearPorcentaje(r.ingresos.ahorro_minimo)} y el ${formatearPorcentaje(r.ingresos.ahorro_maximo)}, según cómo venga el mes.`,
+    `Aparta el ${formatearPorcentaje(r.ingresos.porcentaje_impuestos)} de cada cobro para impuestos, en «${nombre(r.ingresos.alcancia_impuestos)}».`,
+    `Lo que sobre después de los gastos fijos, propónme cuánto guardar en «${nombre(r.ingresos.alcancia_ahorro)}».`,
     `Los pagos de más de ${formatearMonto(p.limite_sin_aprobacion.monto, p.limite_sin_aprobacion.moneda)} me los preguntas.`,
     `No gastes más de ${formatearMonto(p.presupuesto_mensual.monto, p.presupuesto_mensual.moneda)} al mes.`,
     ...(colchon ? [`Nunca me dejes con menos de ${formatearMonto(colchon.monto, colchon.moneda)}.`] : []),
     `Los pagos automáticos no pasan de ${formatearMonto(r.seguridad.tope_diario_automatico.monto, r.seguridad.tope_diario_automatico.moneda)} por día.`,
     `Mis gastos fijos: ${p.gastos_fijos.map((g) => g.comercio.replaceAll("_", " ")).join(", ") || "ninguno"}.`,
+    ...(sinDestino.length ? [`Sin destino de pago (no los pagas): ${sinDestino.join(", ")}.`] : []),
   ];
 }
 
@@ -39,8 +45,32 @@ const CampoMonto = ({ etiqueta, valor, alCambiar, ayuda }: {
   </div>
 );
 
+const SelectorAlcancia = ({ etiqueta, valor, alcancias, error, alCambiar, ayuda }: {
+  etiqueta: string; valor: string; alcancias: Alcancia[] | null; error: string | null;
+  alCambiar: (id: string) => void; ayuda?: string;
+}) => (
+  <label className='campo'>
+    <span>{etiqueta}</span>
+    {alcancias && alcancias.length > 0 ? (
+      <select value={valor} onChange={(e) => alCambiar(e.target.value)}>
+        {!alcancias.some((a) => a.id === valor) && <option value={valor}>Alcancía {valor} (no está en Belo)</option>}
+        {alcancias.map((a) => (
+          <option key={a.id} value={a.id}>{a.nombre ?? `Alcancía ${a.id}`}{a.moneda ? ` · ${a.moneda}` : ""}</option>
+        ))}
+      </select>
+    ) : (
+      <input value={valor} onChange={(e) => alCambiar(e.target.value)} aria-describedby={`${etiqueta}-ayuda`} />
+    )}
+    <span className='campo__ayuda' id={`${etiqueta}-ayuda`}>
+      {alcancias && alcancias.length === 0 ? "No tienes alcancías en Belo: créalas en la app y vuelve aquí."
+        : error && !alcancias ? "No pude leer tus alcancías de Belo: escribe el id a mano." : ayuda ?? "La plata la mueves tú en la app; el agente lo verifica."}
+    </span>
+  </label>
+);
+
 const MandatoPage = () => {
   const guardadas = useConsulta(reglasService.obtener, undefined, "No se pudo cargar tu mandato.");
+  const alcancias = useConsulta(cuentaService.alcancias, undefined, "No pude leer tus alcancías de Belo.");
   // null = sin cambios: se muestra el mandato guardado. Al editar, se trabaja sobre una copia.
   const [borrador, setBorrador] = useState<Reglas | null>(null);
   const [estado, setEstado] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
@@ -69,6 +99,14 @@ const MandatoPage = () => {
 
   const cambiarGasto = (i: number, campo: keyof GastoFijo, valor: string | number) =>
     cambiar((r) => { r.pagos.gastos_fijos[i] = { ...r.pagos.gastos_fijos[i], [campo]: valor }; });
+
+  const cambiarDestino = (i: number, cambio: { direccion?: string; tipo?: TipoDestino }) =>
+    cambiar((r) => {
+      const gasto = r.pagos.gastos_fijos[i];
+      const destino = { direccion: gasto.destino?.direccion ?? "", tipo: gasto.destino?.tipo ?? "ALIAS", ...cambio };
+      // Sin dirección no hay destino: el agente no propone ese pago (y lo avisa).
+      r.pagos.gastos_fijos[i] = { ...gasto, destino: destino.direccion.trim() ? destino : null };
+    });
 
   const guardar = async () => {
     setGuardando(true);
@@ -104,7 +142,7 @@ const MandatoPage = () => {
         <section className='tarjeta mandato__palabras' aria-labelledby='titulo-palabras'>
           <h2 id='titulo-palabras' className='seccion__titulo'>Tu mandato, en palabras</h2>
           <ul className='mandato__lista'>
-            {enPalabras(guardadas.datos).map((frase) => <li key={frase} className='voz voz--chica'>{frase}</li>)}
+            {enPalabras(guardadas.datos, alcancias.datos ?? []).map((frase) => <li key={frase} className='voz voz--chica'>{frase}</li>)}
           </ul>
         </section>
       )}
@@ -119,22 +157,13 @@ const MandatoPage = () => {
                      onChange={(e) => cambiar((x) => { x.ingresos.porcentaje_impuestos = e.target.value; })} />
               <span className='campo__ayuda'>Siempre exacto: la IA nunca lo decide.</span>
             </label>
-            <label className='campo'>
-              <span>Ahorro mínimo (%)</span>
-              <input inputMode='decimal' value={r.ingresos.ahorro_minimo}
-                     onChange={(e) => cambiar((x) => { x.ingresos.ahorro_minimo = e.target.value; })} />
-            </label>
-            <label className='campo'>
-              <span>Ahorro máximo (%)</span>
-              <input inputMode='decimal' value={r.ingresos.ahorro_maximo}
-                     onChange={(e) => cambiar((x) => { x.ingresos.ahorro_maximo = e.target.value; })} />
-              <span className='campo__ayuda'>Dentro de este rango, el agente elige según el mes.</span>
-            </label>
-            <label className='campo'>
-              <span>Ahorro si la IA no responde (%)</span>
-              <input inputMode='decimal' value={r.ingresos.porcentaje_ahorro}
-                     onChange={(e) => cambiar((x) => { x.ingresos.porcentaje_ahorro = e.target.value; })} />
-            </label>
+            <SelectorAlcancia etiqueta='Alcancía para impuestos' valor={r.ingresos.alcancia_impuestos}
+                              alcancias={alcancias.datos} error={alcancias.error}
+                              alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_impuestos = id; })} />
+            <SelectorAlcancia etiqueta='Alcancía para el ahorro' valor={r.ingresos.alcancia_ahorro}
+                              alcancias={alcancias.datos} error={alcancias.error}
+                              ayuda='Cuánto guardar te lo propone el agente con lo que sobre del mes; tú decides.'
+                              alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_ahorro = id; })} />
             <label className='campo'>
               <span>Tu moneda local</span>
               <select value={r.moneda_local} onChange={(e) => cambiar((x) => { x.moneda_local = e.target.value; })}>
@@ -160,13 +189,17 @@ const MandatoPage = () => {
 
         <fieldset className='tarjeta mandato__grupo'>
           <legend className='seccion__titulo'>Gastos fijos</legend>
-          <p className='campo__ayuda'>Prioridad 1 es lo primero que se paga si el dinero no alcanza.</p>
+          <p className='campo__ayuda'>
+            Prioridad 1 es lo primero que se paga si el dinero no alcanza. El agente solo le paga a la dirección que pongas
+            aquí, nunca a la que traiga una factura. Con Belo real, usa destinos que sean tuyos y montos chicos para probar.
+          </p>
           <div className='gastos' role='table' aria-label='Gastos fijos'>
             <div className='gastos__fila gastos__fila--cabecera' role='row'>
               <span role='columnheader'>Comercio</span>
               <span role='columnheader'>Monto</span>
               <span role='columnheader'>Moneda</span>
               <span role='columnheader'>Prioridad</span>
+              <span role='columnheader'>Se paga a</span>
               <span role='columnheader'><span className='sr-only'>Quitar</span></span>
             </div>
             {r.pagos.gastos_fijos.map((g, i) => (
@@ -180,6 +213,15 @@ const MandatoPage = () => {
                 <select aria-label='Prioridad' value={g.prioridad} onChange={(e) => cambiarGasto(i, "prioridad", Number(e.target.value))}>
                   {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
+                <div className='gastos__destino'>
+                  <select aria-label={`Tipo de destino de ${g.comercio || "este gasto"}`} value={g.destino?.tipo ?? "ALIAS"}
+                          onChange={(e) => cambiarDestino(i, { tipo: e.target.value as TipoDestino })}>
+                    {TIPOS_DESTINO.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                  <input aria-label={`Destino de ${g.comercio || "este gasto"}`} placeholder='alias, CBU, CVU, belotag o mail'
+                         value={g.destino?.direccion ?? ""} maxLength={100}
+                         onChange={(e) => cambiarDestino(i, { direccion: e.target.value })} />
+                </div>
                 <button type='button' className='boton boton--fantasma' aria-label={`Quitar ${g.comercio || "gasto"}`}
                         onClick={() => cambiar((x) => { x.pagos.gastos_fijos.splice(i, 1); })}>Quitar</button>
               </div>
@@ -187,7 +229,7 @@ const MandatoPage = () => {
           </div>
           <div className='acciones'>
             <button type='button' className='boton boton--contorno'
-                    onClick={() => cambiar((x) => { x.pagos.gastos_fijos.push({ comercio: "", monto: "", moneda: x.moneda_local, prioridad: 3 }); })}>
+                    onClick={() => cambiar((x) => { x.pagos.gastos_fijos.push({ comercio: "", monto: "", moneda: x.moneda_local, prioridad: 3, destino: null }); })}>
               Agregar gasto fijo
             </button>
           </div>

@@ -7,10 +7,24 @@ START → planificador → ingresos ─┐
   decidir_ingresos → ejecutar_ingresos → esperar_ingresos ──(todo resuelto)──► pagos
         ▲                                     │ (algo pendiente: pausa)
         └─────────────────────────────────────┘
-  pagos → decidir_pagos → ejecutar_pagos → esperar_pagos ──(todo resuelto)──► END
+  pagos → decidir_pagos → ejecutar_pagos → esperar_pagos ──(todo resuelto)──► reparto
         ▲                                     │
         └─────────────────────────────────────┘
+  reparto ──(no sobró nada)──► END
+     │ ▲ ajustar
+     ▼ │
+  consultar_persona ──rechazar──► END        (pausa: la persona aprueba, ajusta o rechaza)
+     │ aprobar
+     ▼
+  crear_reparto → decidir_reparto → ejecutar_reparto → esperar_reparto ──► END
 ```
+
+**Reparto del sobrante.** Con los gastos fijos ya resueltos, el agente de reparto propone qué
+hacer con lo que sobra (alcancía de ahorro o dejarlo en la cuenta) y el flujo se pausa en
+``consultar_persona``. La persona responde con ``responder_reparto(thread_id, pedido)``: si
+ajusta, se rehace la propuesta (como máximo ``MAX_RONDAS``); si aprueba, se crea la operación
+de ahorro y pasa por el motor como cualquier otra; si rechaza, el sobrante queda en la cuenta.
+Un ``reanudar_flujo`` genérico en esa pausa no decide nada: vuelve a esperar a la persona.
 
 Cada fase (ingresos, pagos) decide sus propuestas con el motor, ejecuta las aprobadas y
 ESPERA hasta que todas queden resueltas (``ejecutada``, ``fallida``, ``rechazada`` o
@@ -61,6 +75,14 @@ from backend.agentes.ejecutor import ejecutar_aprobadas
 from backend.agentes.ingresos import EventoIngreso, nodo_ingresos
 from backend.agentes.pagos import nodo_pagos
 from backend.agentes.planificador import crear_nodo_planificador, nodo_planificador
+from backend.agentes.reparto import (
+    PedidoPersona,
+    crear_nodo_reparto,
+    nodo_consultar_persona,
+    nodo_crear_reparto,
+    nodo_reparto,
+    ruta_tras_consultar,
+)
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.decision import decidir_operacion
 from backend.core.modelos import Agente, EstadoOperacion, Operacion
@@ -79,18 +101,24 @@ ESTADOS_RESUELTOS = {
 # No frenan el flujo: el motor ya las cuenta como comprometidas, así que ningún pago usa esa plata,
 # y el verificador las resuelve sin necesidad del flujo. Si solo queda esto, el flujo termina.
 ESTADOS_QUE_NO_FRENAN = {EstadoOperacion.ESPERANDO_PERSONA}
-FASES = {"ingresos": Agente.INGRESOS, "pagos": Agente.PAGOS}
+FASES = {"ingresos": Agente.INGRESOS, "pagos": Agente.PAGOS, "reparto": Agente.REPARTO}
 
 
 class EstadoGrafo(TypedDict):
     evento: dict  # {"tipo": "ingreso", "ingreso_id", "cliente", "monto", "moneda"}
     plan: dict | None  # PlanFinanciero serializado (lo deja el planificador)
+    reparto: dict | None  # PropuestaReparto vigente (la deja el agente de reparto)
+    respuesta_reparto: dict | None  # PedidoPersona: lo que respondió la persona a esa propuesta
     ids_operaciones: Annotated[list[str], operator.add]  # cada nodo devuelve SOLO lo nuevo
     errores: Annotated[list[str], operator.add]
 
 
 class FlujoNoEncontrado(LookupError):
     """No hay un flujo con ese thread_id (la API responde 404)."""
+
+
+class SinPropuestaPendiente(LookupError):
+    """El flujo no está esperando una respuesta al reparto (la API responde 409)."""
 
 
 # ---------------------------------------------------------------- lecturas del estado
@@ -166,6 +194,12 @@ def _ruta_tras_esperar(fase: str, siguiente: str) -> Callable[[EstadoGrafo], str
     return ruta
 
 
+def _ruta_tras_consultar(estado: EstadoGrafo) -> str:
+    """Tras la respuesta de la persona al reparto (``ruta_tras_consultar`` usa "fin" para terminar)."""
+    ruta = ruta_tras_consultar(estado)
+    return END if ruta == "fin" else ruta
+
+
 # ---------------------------------------------------------------- avisos de los agentes a la bitácora
 
 
@@ -196,22 +230,30 @@ def _con_avisos(nodo: Callable, fase: str, avisos_previos: str | None = None) ->
 # ---------------------------------------------------------------- construcción
 
 
-def construir_grafo(checkpointer: Any, llm: Any = None, usar_llm_del_entorno: bool = True):
+def construir_grafo(checkpointer: Any, llm: Any = None, usar_llm_del_entorno: bool = True,
+                    llm_reparto: Any = None):
     """Compila el grafo.
 
-    ``llm``: modelo para el planificador. Si es None y ``usar_llm_del_entorno``, se usa el de
-    ``MODELO_LLM`` (o el plan de respaldo si no hay). Con ``usar_llm_del_entorno=False`` y sin
-    ``llm``, siempre respaldo (pruebas).
+    ``llm``: modelo para el planificador; ``llm_reparto``: para el agente de reparto. Si son None
+    y ``usar_llm_del_entorno``, se usa el de ``MODELO_LLM`` (o el respaldo si no hay). Con
+    ``usar_llm_del_entorno=False`` y sin modelo, siempre respaldo (pruebas).
     """
     if llm is not None or not usar_llm_del_entorno:
         planificador = crear_nodo_planificador(llm)
     else:
         planificador = nodo_planificador
+    if llm_reparto is not None or not usar_llm_del_entorno:
+        reparto = crear_nodo_reparto(llm_reparto)
+    else:
+        reparto = nodo_reparto
 
     constructor = StateGraph(EstadoGrafo)
     constructor.add_node("planificador", planificador)
     constructor.add_node("ingresos", _con_avisos(nodo_ingresos, "ingresos", avisos_previos="planificador:"))
     constructor.add_node("pagos", _con_avisos(nodo_pagos, "pagos"))
+    constructor.add_node("reparto", _con_avisos(reparto, "reparto"))
+    constructor.add_node("consultar_persona", nodo_consultar_persona)
+    constructor.add_node("crear_reparto", _con_avisos(nodo_crear_reparto, "reparto", avisos_previos="reparto:"))
     for fase in FASES:
         constructor.add_node(f"decidir_{fase}", _nodo_decidir(fase))
         constructor.add_node(f"ejecutar_{fase}", _nodo_ejecutar(fase))
@@ -226,7 +268,21 @@ def construir_grafo(checkpointer: Any, llm: Any = None, usar_llm_del_entorno: bo
         "esperar_ingresos", _ruta_tras_esperar("ingresos", "pagos"), ["decidir_ingresos", "pagos"]
     )
     constructor.add_edge("pagos", "decidir_pagos")
-    constructor.add_conditional_edges("esperar_pagos", _ruta_tras_esperar("pagos", END), ["decidir_pagos", END])
+    constructor.add_conditional_edges(
+        "esperar_pagos", _ruta_tras_esperar("pagos", "reparto"), ["decidir_pagos", "reparto"]
+    )
+    constructor.add_conditional_edges(
+        "reparto", lambda estado: "consultar_persona" if estado.get("reparto") else END, ["consultar_persona", END]
+    )
+    constructor.add_conditional_edges(
+        "consultar_persona",
+        _ruta_tras_consultar,
+        ["consultar_persona", "reparto", "crear_reparto", END],
+    )
+    constructor.add_edge("crear_reparto", "decidir_reparto")
+    constructor.add_conditional_edges(
+        "esperar_reparto", _ruta_tras_esperar("reparto", END), ["decidir_reparto", END]
+    )
     return constructor.compile(checkpointer=checkpointer)
 
 
@@ -279,7 +335,8 @@ def iniciar_flujo(evento: dict, grafo=None) -> str:
     with _candado(thread_id):
         foto = grafo.get_state(config)
         if not foto.values:
-            grafo.invoke({"evento": evento, "plan": None, "ids_operaciones": [], "errores": []}, config)
+            grafo.invoke({"evento": evento, "plan": None, "reparto": None, "respuesta_reparto": None,
+                          "ids_operaciones": [], "errores": []}, config)
         elif foto.next:
             en_pausa = any(tarea.interrupts for tarea in foto.tasks)
             grafo.invoke(Command(resume=True) if en_pausa else None, config)
@@ -306,6 +363,25 @@ def reanudar_flujo(thread_id: str, grafo=None) -> None:
         grafo.invoke(Command(resume=True) if en_pausa else None, config)
 
 
+def responder_reparto(thread_id: str, pedido: dict, grafo=None) -> None:
+    """La persona responde la propuesta de reparto: aprobar, ajustar o rechazar.
+
+    Lanza ``ValidationError`` (un ``ValueError``) si el pedido es inválido, ``FlujoNoEncontrado``
+    si el flujo no existe y ``SinPropuestaPendiente`` si no está esperando esa respuesta.
+    """
+    datos = PedidoPersona.model_validate(pedido).model_dump(mode="json")
+    grafo = grafo or obtener_grafo()
+    config = _config(thread_id)
+    with _candado(thread_id):
+        foto = grafo.get_state(config)
+        if not foto.values:
+            raise FlujoNoEncontrado(f"No hay un flujo con thread_id {thread_id}")
+        esperando = any(tarea.name == "consultar_persona" and tarea.interrupts for tarea in foto.tasks)
+        if not esperando:
+            raise SinPropuestaPendiente(f"El flujo {thread_id} no está esperando una respuesta al reparto")
+        grafo.invoke(Command(resume=datos), config)
+
+
 def estado_flujo(thread_id: str, grafo=None) -> dict:
     """Para la API: si el flujo terminó y, si está en pausa, qué espera."""
     grafo = grafo or obtener_grafo()
@@ -319,4 +395,5 @@ def estado_flujo(thread_id: str, grafo=None) -> dict:
         "esperando": esperando,
         "ids_operaciones": list(dict.fromkeys(foto.values.get("ids_operaciones", []))),
         "plan": foto.values.get("plan"),
+        "reparto": foto.values.get("reparto"),
     }

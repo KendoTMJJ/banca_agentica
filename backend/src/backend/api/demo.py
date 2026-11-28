@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from backend.api.dependencias import BeloDep, FlujoDep
 from backend.api.flujo_ingreso import RespuestaIngreso, iniciar_flujo_de_ingreso
 from backend.api.ingresos import monedas_de_ingreso, revisar_ingresos
+from backend.api.verificacion import verificar_y_reanudar
 from backend.core.db import reiniciar_bd
 from backend.core.ingresos import obtener_ingreso, obtener_ingreso_por_referencia
 from backend.core.modelos import Moneda, validar_monto
@@ -118,14 +119,17 @@ class AprobacionEnBelo(BaseModel):
 
 
 @router.post("/belo/aprobar/{id_transaccion}")
-def aprobar_en_belo(id_transaccion: str, cuerpo: AprobacionEnBelo, belo: BeloDep):
-    """Lo que en la realidad hace la persona en la app de Belo: aprobar o rechazar una operación."""
+def aprobar_en_belo(id_transaccion: str, cuerpo: AprobacionEnBelo, belo: BeloDep, flujo: FlujoDep):
+    """Lo que en la realidad hace la persona en la app de Belo: aprobar o rechazar una operación.
+    Después verifica enseguida (sin esperar al vigía) para que el flujo siga en la demo."""
     if not hasattr(belo, "simular_aprobacion"):
         raise HTTPException(status_code=501, detail="Con Belo real se aprueba en la app de Belo")
     try:
-        return belo.simular_aprobacion(id_transaccion, aprobar=cuerpo.aprobar)
+        transaccion = belo.simular_aprobacion(id_transaccion, aprobar=cuerpo.aprobar)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    verificar_y_reanudar(belo, flujo)
+    return transaccion
 
 
 class DepositoEnAlcancia(BaseModel):
@@ -139,11 +143,13 @@ class DepositoEnAlcancia(BaseModel):
 
 
 @router.post("/belo/alcancia")
-def mover_a_alcancia(cuerpo: DepositoEnAlcancia, belo: BeloDep):
-    """Lo que en la realidad hace la persona en la app: mover dinero a una alcancía."""
+def mover_a_alcancia(cuerpo: DepositoEnAlcancia, belo: BeloDep, flujo: FlujoDep):
+    """Lo que en la realidad hace la persona en la app: mover dinero a una alcancía. Verifica enseguida."""
     if not hasattr(belo, "simular_deposito_en_alcancia"):
         raise HTTPException(status_code=501, detail="Con Belo real se mueve a la alcancía desde la app de Belo")
     try:
-        return belo.simular_deposito_en_alcancia(cuerpo.alcancia_id, str(cuerpo.monto))
+        alcancia = belo.simular_deposito_en_alcancia(cuerpo.alcancia_id, str(cuerpo.monto))
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    verificar_y_reanudar(belo, flujo)
+    return alcancia
