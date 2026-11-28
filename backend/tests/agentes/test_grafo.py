@@ -494,3 +494,17 @@ def test_un_error_inesperado_de_belo_deja_la_operacion_por_verificar_y_sigue(bel
     avisos = ejecutar_aprobadas([op.id for op in ops], cliente)
     assert [obtener_operacion(op.id).estado for op in ops] == [E.DESCONOCIDA, E.DESCONOCIDA]
     assert len(avisos) == 2
+
+
+def test_reintentar_el_mismo_ingreso_retoma_su_flujo_sin_abrir_otro(belo, grafo):
+    belo(BeloDemo())
+    ev = evento()
+    hilo = iniciar_flujo(ev, grafo)
+    antes = {op.id for op in del_agente(Agente.INGRESOS) + del_agente(Agente.PAGOS)}
+    assert iniciar_flujo(ev, grafo) == hilo == f"ingreso_{ev['ingreso_id']}"
+    despues = {op.id for op in del_agente(Agente.INGRESOS) + del_agente(Agente.PAGOS)}
+    assert despues == antes                       # ni propuestas nuevas ni pagos con otras claves
+    aprobar_operacion(pago_a("alquiler").id, aprobado_por="valentina")
+    reanudar_flujo(hilo, grafo)
+    assert estado_flujo(hilo, grafo)["terminado"] is True
+    assert iniciar_flujo(ev, grafo) == hilo       # terminado: no hace nada

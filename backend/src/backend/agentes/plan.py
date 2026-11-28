@@ -44,7 +44,11 @@ class DecisionPlan(BaseModel):
             return None
         if not valor.is_finite():
             raise ValueError("el valor debe ser un número")
-        if valor != valor.quantize(DOS_DECIMALES):
+        try:
+            redondeado = valor.quantize(DOS_DECIMALES)
+        except ArithmeticError:   # números enormes ("1e50")
+            raise ValueError("el valor es demasiado grande") from None
+        if valor != redondeado:
             raise ValueError(f"el valor {valor} tiene más de 2 decimales")
         if valor < 0:
             raise ValueError("el valor no puede ser negativo")

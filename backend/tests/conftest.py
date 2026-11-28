@@ -1,6 +1,10 @@
+import os
 from decimal import Decimal
 
 import pytest
+
+# Antes de importar la app: las pruebas nunca leen backend/.env (no deben usar claves ni LLM reales).
+os.environ["BANCA_CARGAR_ENV"] = "false"
 
 from backend.core._llaves import LLAVE_MOTOR
 from backend.core.db import configurar_bd, inicializar_bd

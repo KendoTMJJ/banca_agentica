@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.bitacora import listar_eventos, registrar_evento
-from backend.core.decision import obtener_cotizaciones
+from backend.core.decision import obtener_cotizaciones, respaldo_todas_las_monedas
 from backend.core.modelos import (
     TIPOS_POR_INGRESO,
     Agente,
@@ -43,6 +43,7 @@ from backend.core.modelos import (
     TipoOperacion,
     calcular_porcentaje,
     clave_de_intencion,
+    cuenta_operativa,
     normalizar_monto,
     validar_monto,
 )
@@ -240,7 +241,8 @@ def proponer_operaciones_ingreso(
 
     # 3. Conversión para los gastos fijos en moneda local.
     local = reglas.moneda_local
-    cuenta_local = next((s for s in saldos if s.moneda == local), None)
+    # La cuenta de la convención (cuenta_<moneda>), que es de donde salen los pagos.
+    cuenta_local = next((s for s in saldos if s.cuenta == cuenta_operativa(local)), None)
     if tope_conversion_usd is None or tasa_usd_local is None:
         pass  # sin tope no se convierte; el motivo concreto lo registra quien calculó el tope
     elif cuenta_local is None:
@@ -327,7 +329,12 @@ def _calcular_tope(
     if not cotizacion.confiable:
         return sin_tope
     try:
-        contexto = contexto_desde_base(reglas, cotizacion.cotizaciones, cotizacion_confiable=True)
+        contexto = contexto_desde_base(
+            reglas, cotizacion.cotizaciones, cotizacion_confiable=True,
+            # Como el motor: lo comprometido en otra moneda (cambio de país en el mes) se suma con
+            # un valor aproximado; sin esto el tope fallaba y no se proponía ninguna conversión.
+            cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizacion.cotizaciones},
+        )
     except ValueError:
         avisos.append("Falta una cotización para calcular lo ya comprometido del mes.")
         return sin_tope

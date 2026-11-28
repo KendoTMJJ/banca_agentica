@@ -75,11 +75,12 @@ def ordenar_gastos(gastos: list[GastoFijo], orden_pagos: list[str] | None) -> tu
     por_comercio = {g.comercio: g for g in gastos}
     ordenados: list[GastoFijo] = []
     ignorados: list[str] = []
+    fijos = set(por_comercio)
     for comercio in orden_pagos:
         gasto = por_comercio.pop(comercio, None)
         if gasto is not None:
             ordenados.append(gasto)
-        elif comercio not in ignorados:
+        elif comercio not in fijos and comercio not in ignorados:  # repetir un gasto real no es inventarlo
             ignorados.append(comercio)
     # Los que el plan no mencionó siguen por prioridad (los repetidos ya salieron del dict).
     ordenados.extend(g for g in gastos if g.comercio in por_comercio)
