@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { Link } from "react-router-dom";
 import { isAxiosError } from "axios";
 import { NOMBRES_CUENTA, TIPOS } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
@@ -19,6 +20,8 @@ interface Props {
   /** A dónde va el pago según el gasto fijo del mandato (alias, CBU…), si la persona lo eligió. */
   destinoPago: DestinoPago | null;
   cotizacion: Cotizacion | null;
+  /** Con el simulador de belo, el "toque en belo" se hace en /demo (el link de belo no existe). */
+  simulado?: boolean;
 }
 
 // ─── Textos armados con los datos de la operación ────────────────────────────────────────────
@@ -159,7 +162,7 @@ const PorAprobar = ({ op, alDecidir, destinoPago, cotizacion }: Props) => {
 
 // ─── Variante 2: esperando_persona (mover a la alcancía en la app de belo) ───────────────────
 
-const MoverAAlcancia = ({ op }: { op: Operacion }) => {
+const MoverAAlcancia = ({ op, simulado }: { op: Operacion; simulado: boolean }) => {
   const i = instruccionAlcancia(op);
   const monto = formatearMontoCorto(i?.monto ?? op.monto, i?.moneda ?? op.moneda);
   const alcancia = i?.alcanciaNombre ?? "tu alcancía";
@@ -184,14 +187,16 @@ const MoverAAlcancia = ({ op }: { op: Operacion }) => {
       </p>
       {/* TODO: la API no da un link a la app de belo para las alcancías (resultado.link solo existe al
           confirmar una transferencia). Cuando lo dé, se muestra el botón "Abrir belo". */}
-      {link && <a className='boton boton--belo tarea__boton' href={link} target='_blank' rel='noopener noreferrer'>Abrir belo</a>}
+      {simulado
+        ? <Link to='/demo' className='boton boton--belo tarea__boton'>Moverlo en el simulador</Link>
+        : link && <a className='boton boton--belo tarea__boton' href={link} target='_blank' rel='noopener noreferrer'>Abrir belo</a>}
     </article>
   );
 };
 
 // ─── Variante 3: esperando_confirmacion (último toque en belo) ───────────────────────────────
 
-const ConfirmarEnBelo = ({ op }: { op: Operacion }) => {
+const ConfirmarEnBelo = ({ op, simulado }: { op: Operacion; simulado: boolean }) => {
   const cotizada = cotizacionDeBelo(op);
   const link = linkDeBelo(op);
   const vence = venceEn(op);
@@ -219,17 +224,19 @@ const ConfirmarEnBelo = ({ op }: { op: Operacion }) => {
           )}
         </div>
       )}
-      {link
-        ? <a className='boton boton--primario tarea__boton' href={link} target='_blank' rel='noopener noreferrer'>Confirmar en belo</a>
-        : <p className='tarea__nota'>Abre la app de belo: ahí te espera la confirmación.</p>}
+      {simulado
+        ? <Link to='/demo' className='boton boton--primario tarea__boton'>Confirmar en el simulador</Link>
+        : link
+          ? <a className='boton boton--primario tarea__boton' href={link} target='_blank' rel='noopener noreferrer'>Confirmar en belo</a>
+          : <p className='tarea__nota'>Abre la app de belo: ahí te espera la confirmación.</p>}
     </article>
   );
 };
 
 /** Una tarjeta por cosa que espera a la persona; la variante sale del estado (DISENO.md). */
 const TarjetaAprobacion = (props: Props) => {
-  if (props.op.estado === "esperando_persona") return <MoverAAlcancia op={props.op} />;
-  if (props.op.estado === "esperando_confirmacion") return <ConfirmarEnBelo op={props.op} />;
+  if (props.op.estado === "esperando_persona") return <MoverAAlcancia op={props.op} simulado={Boolean(props.simulado)} />;
+  if (props.op.estado === "esperando_confirmacion") return <ConfirmarEnBelo op={props.op} simulado={Boolean(props.simulado)} />;
   return <PorAprobar {...props} />;
 };
 

@@ -50,6 +50,7 @@ const AprobacionesPage = () => {
   const cotizacion = useConsulta(cuentaService.cotizacion, 60000);
   const repartos = useConsulta(flujosService.repartosPendientes, 5000);
   const alcancias = useConsulta(cuentaService.alcancias, 60000);
+  const salud = useConsulta(cuentaService.salud, 60000);
   const [revisando, setRevisando] = useState(false);
   const [revision, setRevision] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
@@ -95,6 +96,7 @@ const AprobacionesPage = () => {
     alDecidir: recargarTodo,
     destinoPago: destinoDelPago(op, reglas.datos),
     cotizacion: cotizacion.datos,
+    simulado: salud.datos?.belo_modo === "simulado",
   });
 
   return (
