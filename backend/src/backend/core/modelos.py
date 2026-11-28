@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DOS_DECIMALES = Decimal("0.01")
 
@@ -169,6 +169,12 @@ class ReglasIngresos(BaseModel):
     porcentaje_ahorro: Decimal = Field(default=Decimal(10), ge=0, le=100)
     destino_ahorro: str = "rendimiento_usdc"
 
+    @model_validator(mode="after")
+    def _no_mas_del_100(self):
+        if self.porcentaje_impuestos + self.porcentaje_ahorro > 100:
+            raise ValueError("Impuestos + ahorro no pueden superar el 100% del ingreso")
+        return self
+
 
 class ReglasPagos(BaseModel):
     limite_sin_aprobacion: MontoConMoneda = Field(
@@ -237,3 +243,7 @@ class ClaveReutilizada(Exception):
 
 class OperacionNoEncontrada(Exception):
     """No existe una operación con ese id (HTTP 404)."""
+
+
+class OperacionInvalida(Exception):
+    """La operación no cumple las condiciones del núcleo (p. ej. no llega como propuesta)."""

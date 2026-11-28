@@ -5,6 +5,7 @@ Los textos externos (motivo, descripciones de cobros) NUNCA se leen aquí: solo
 tipo, montos, monedas, cuentas y destinos.
 """
 
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -12,14 +13,17 @@ from pydantic import BaseModel, Field
 from backend.core.db import conexion
 from backend.core.modelos import (
     Decision,
+    EstadoOperacion,
     Moneda,
     Operacion,
     Reglas,
     Saldo,
     TipoDecision,
     TipoOperacion,
+    ahora,
     normalizar_monto,
 )
+from backend.core.operaciones import listar_operaciones
 
 PREFIJO_COMERCIO = "comercio:"
 CUENTA_IMPUESTOS = "reserva_impuestos"
@@ -148,6 +152,12 @@ def evaluar(
 
     # 6. Conversión: auto solo hasta lo necesario para los gastos fijos.
     if tipo == TipoOperacion.CONVERSION:
+        local = reglas.moneda_local
+        cuenta_destino = next((s for s in saldos if s.cuenta == operacion.destino), None)
+        if operacion.moneda_destino != local or operacion.moneda == local:
+            return _preguntar("conversion.moneda", f"Solo se convierte automáticamente hacia {local}")
+        if cuenta_destino is None or cuenta_destino.moneda != local:
+            return _preguntar("conversion.destino", f"El destino debe ser una cuenta propia en {local}")
         tope = contexto.monto_conversion_autorizado
         if tope is not None and operacion.monto <= tope:
             return _auto("conversion.gastos_fijos", "Solo lo necesario para tus gastos fijos del mes")
@@ -179,3 +189,25 @@ def guardar_reglas(reglas: Reglas) -> Reglas:
             (reglas.model_dump_json(),),
         )
     return reglas
+
+
+def calcular_gastado_en_mes(
+    reglas: Reglas, cotizaciones: dict[str, Decimal], referencia: datetime | None = None
+) -> Decimal:
+    """Suma de pagos ejecutados en el mes de `referencia`, en la moneda del presupuesto.
+
+    Lanza ValueError si falta una cotización: mejor no evaluar que subestimar el gasto.
+    """
+    referencia = referencia or ahora()
+    moneda_presupuesto = reglas.pagos.presupuesto_mensual.moneda
+    total = Decimal(0)
+    for op in listar_operaciones(estado=EstadoOperacion.EJECUTADA, limite=10_000):
+        if op.tipo != TipoOperacion.PAGO or op.ejecutado_en is None:
+            continue
+        if (op.ejecutado_en.year, op.ejecutado_en.month) != (referencia.year, referencia.month):
+            continue
+        convertido = convertir(op.monto, op.moneda, moneda_presupuesto, cotizaciones)
+        if convertido is None:
+            raise ValueError(f"Falta la cotización {op.moneda}-{moneda_presupuesto}")
+        total += convertido
+    return total

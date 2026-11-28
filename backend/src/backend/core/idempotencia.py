@@ -11,7 +11,22 @@ import sqlite3
 from uuid import uuid4
 
 from backend.core.db import conexion
-from backend.core.modelos import ClaveReutilizada, EstadoEjecucion, Operacion, Reserva
+from backend.core.modelos import (
+    ClaveReutilizada,
+    EstadoEjecucion,
+    EstadoOperacion,
+    Operacion,
+    OperacionInvalida,
+    Reserva,
+)
+from backend.core.operaciones import obtener_operacion
+
+# Solo se puede reservar una operación que el motor (o la persona) ya aprobó.
+ESTADOS_RESERVABLES = {EstadoOperacion.APROBADA, EstadoOperacion.EJECUTANDO}
+
+# Únicas columnas que _cambiar_estado puede escribir además del estado.
+# Sus nombres se insertan en el SQL, así que nunca pueden venir de fuera.
+COLUMNAS_ACTUALIZABLES = {"referencia_externa", "resultado_json"}
 
 
 def calcular_hash_payload(op: Operacion) -> str:
@@ -56,25 +71,46 @@ class GestorIdempotencia:
         return self.obtener_estado(clave)
 
     def reservar_operacion(self, op: Operacion) -> Reserva:
+        """Reserva leyendo el estado REAL desde la base (no el del objeto que llega)."""
+        estado_real = obtener_operacion(op.id).estado
+        if estado_real not in ESTADOS_RESERVABLES:
+            raise OperacionInvalida(f"No se puede ejecutar una operación en estado '{estado_real.value}'")
         return self.reservar(op.id, op.clave_idempotencia, calcular_hash_payload(op))
 
     def _cambiar_estado(self, clave: str, hacia: EstadoEjecucion, desde: tuple[EstadoEjecucion, ...],
                         **columnas) -> bool:
+        no_permitidas = set(columnas) - COLUMNAS_ACTUALIZABLES
+        if no_permitidas:
+            raise ValueError(f"Columnas no actualizables: {sorted(no_permitidas)}")
         asignaciones = ", ".join(
             ["estado = ?", "actualizado_en = CURRENT_TIMESTAMP"] + [f"{c} = ?" for c in columnas]
         )
         marcadores = ", ".join("?" for _ in desde)
         with conexion() as con:
             cursor = con.execute(
-                f"UPDATE ejecuciones_operacion SET {asignaciones} "
+                # Seguro: los nombres de columna salen de COLUMNAS_ACTUALIZABLES; los valores van con '?'.
+                f"UPDATE ejecuciones_operacion SET {asignaciones} "  # noqa: S608
                 f"WHERE clave_idempotencia = ? AND estado IN ({marcadores})",
                 (hacia.value, *columnas.values(), clave, *(d.value for d in desde)),
             )
         return cursor.rowcount == 1
 
     def marcar_procesando(self, clave: str) -> bool:
-        """Solo un proceso gana: devuelve False si otro ya la tomó."""
-        return self._cambiar_estado(clave, EstadoEjecucion.PROCESANDO, (EstadoEjecucion.PENDIENTE,))
+        """Solo un proceso gana: devuelve False si otro ya la tomó.
+
+        Además exige, en la misma sentencia, que la operación esté en 'ejecutando':
+        una operación bloqueada, rechazada o sin aprobar nunca llega a llamar a Belo.
+        """
+        with conexion() as con:
+            cursor = con.execute(
+                "UPDATE ejecuciones_operacion "
+                "SET estado = 'procesando', actualizado_en = CURRENT_TIMESTAMP "
+                "WHERE clave_idempotencia = ? AND estado = 'pendiente' AND EXISTS ("
+                "  SELECT 1 FROM operaciones o "
+                "  WHERE o.id = ejecuciones_operacion.operacion_id AND o.estado = 'ejecutando')",
+                (clave,),
+            )
+        return cursor.rowcount == 1
 
     def marcar_completada(self, clave: str, referencia_externa: str | None, resultado: dict) -> bool:
         return self._cambiar_estado(
@@ -87,7 +123,8 @@ class GestorIdempotencia:
     def marcar_fallida(self, clave: str, motivo: str) -> bool:
         return self._cambiar_estado(
             clave, EstadoEjecucion.FALLIDA,
-            (EstadoEjecucion.PROCESANDO, EstadoEjecucion.DESCONOCIDA),
+            # 'pendiente': se interrumpió antes de llamar a Belo, así que no se movió dinero.
+            (EstadoEjecucion.PENDIENTE, EstadoEjecucion.PROCESANDO, EstadoEjecucion.DESCONOCIDA),
             resultado_json=json.dumps({"error": motivo}),
         )
 

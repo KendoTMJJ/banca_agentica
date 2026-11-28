@@ -4,13 +4,16 @@ Toda transición es atómica y condicional:
     UPDATE operaciones SET estado = :hacia WHERE id = :id AND estado = :desde
 Si no se actualiza ninguna fila, alguien más la cambió antes: TransicionInvalida (HTTP 409).
 Así se evitan la doble aprobación y las carreras entre hilos.
+
+Una propuesta solo sale de 'propuesta' con una decisión del motor de reglas
+(usar aplicar_decision). El cambio de estado y su evento de bitácora se guardan juntos.
 """
 
 import json
 from datetime import datetime
 
 from backend.core.bitacora import registrar_evento
-from backend.core.db import conexion
+from backend.core.db import transaccion
 from backend.core.modelos import (
     Decision,
     EstadoOperacion,
@@ -44,10 +47,22 @@ def _a_columna(nombre: str, valor) -> tuple[str, object]:
     return nombre, valor
 
 
+def _exigir_decision(hacia: EstadoOperacion, campos: dict) -> None:
+    """Salir de 'propuesta' sin una decisión coherente del motor es saltarse las reglas."""
+    decision, regla = campos.get("decision"), campos.get("regla_aplicada")
+    if decision is None or not regla:
+        raise TransicionInvalida(
+            "Una propuesta solo sale con una decisión del motor de reglas (usar aplicar_decision)"
+        )
+    if ESTADO_POR_DECISION[TipoDecision(decision)] != hacia:
+        raise TransicionInvalida(f"La decisión '{decision}' no lleva al estado '{hacia.value}'")
+
+
 def transicionar(
     op_id: str,
     desde: EstadoOperacion | str,
     hacia: EstadoOperacion | str,
+    mensaje: str | None = None,
     **campos,
 ) -> Operacion:
     """Cambia el estado solo si la operación sigue en `desde`. Devuelve la operación actualizada."""
@@ -59,6 +74,8 @@ def transicionar(
     if desconocidos:
         raise ValueError(f"Campos no actualizables: {sorted(desconocidos)}")
 
+    if desde == EstadoOperacion.PROPUESTA:
+        _exigir_decision(hacia, campos)
     if desde in (EstadoOperacion.PROPUESTA, EstadoOperacion.REQUIERE_APROBACION):
         campos.setdefault("decidido_en", ahora())
     if hacia == EstadoOperacion.EJECUTADA:
@@ -67,10 +84,12 @@ def transicionar(
     columnas = [_a_columna(nombre, valor) for nombre, valor in campos.items()]
     asignaciones = ", ".join(["estado = ?"] + [f"{col} = ?" for col, _ in columnas])
     valores = [hacia.value] + [valor for _, valor in columnas]
+    texto_evento = f"{desde.value} -> {hacia.value}" + (f": {mensaje}" if mensaje else "")
 
-    with conexion() as con:
+    with transaccion() as con:
         cursor = con.execute(
-            f"UPDATE operaciones SET {asignaciones} WHERE id = ? AND estado = ?",
+            # Seguro: columnas validadas contra CAMPOS_ACTUALIZABLES; los valores van con '?'.
+            f"UPDATE operaciones SET {asignaciones} WHERE id = ? AND estado = ?",  # noqa: S608
             (*valores, op_id, desde.value),
         )
         if cursor.rowcount == 0:
@@ -80,21 +99,18 @@ def transicionar(
             raise TransicionInvalida(
                 f"La operación está en '{fila['estado']}', no en '{desde.value}'"
             )
+        registrar_evento(op_id, "transicion", texto_evento, con=con)
 
-    registrar_evento(op_id, "transicion", f"{desde.value} -> {hacia.value}")
     return obtener_operacion(op_id)
 
 
 def aplicar_decision(op_id: str, decision: Decision) -> Operacion:
-    """Lleva una propuesta al estado que decidió el motor de reglas."""
-    operacion = transicionar(
+    """Única forma de sacar una operación de 'propuesta': con la decisión del motor de reglas."""
+    return transicionar(
         op_id,
         EstadoOperacion.PROPUESTA,
         ESTADO_POR_DECISION[decision.decision],
+        mensaje=f"{decision.decision.value} por {decision.regla_aplicada} ({decision.detalle})",
         decision=decision.decision,
         regla_aplicada=decision.regla_aplicada,
     )
-    registrar_evento(
-        op_id, "decision", f"{decision.decision.value} por {decision.regla_aplicada}: {decision.detalle}"
-    )
-    return operacion

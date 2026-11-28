@@ -97,6 +97,19 @@ def conexion() -> Iterator[sqlite3.Connection]:
         con.close()
 
 
+@contextmanager
+def transaccion() -> Iterator[sqlite3.Connection]:
+    """Todo lo que se haga con esta conexión se guarda junto o no se guarda nada."""
+    with conexion() as con:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            yield con
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        con.execute("COMMIT")
+
+
 def inicializar_bd() -> None:
     """Crea las tablas si no existen. Se llama al arrancar la API y en las pruebas."""
     with conexion() as con:
