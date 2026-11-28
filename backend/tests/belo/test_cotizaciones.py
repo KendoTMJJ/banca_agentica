@@ -88,3 +88,23 @@ def test_par_no_soportado():
     f, _ = fuente(RESPUESTA_API)
     with pytest.raises(ValueError):
         f.obtener("EUR", "ARS")
+
+
+def test_una_sola_consulta_sirve_para_los_siete_paises():
+    """La API de Belo responde 429 si se la llama seguido: nunca una consulta por país."""
+    respuesta = [{"pairCode": p, "bid": "10.00"} for p in
+                 ("USDC/ARS", "USDC/BRAt", "USDC/COLt", "USDC/PERt", "USDC/MEXt", "USDC/CHLt", "USDC/BOLt")]
+    f, llamadas = fuente(respuesta)
+    for moneda in ("ARS", "BRL", "COP", "PEN", "MXN", "CLP", "BOB"):
+        assert f.obtener("USD", moneda)["fuente"] == "api"
+    assert len(llamadas) == 1
+
+
+def test_si_belo_limita_la_frecuencia_no_se_insiste():
+    import urllib.error
+
+    reloj = Reloj()
+    f, llamadas = fuente(error=urllib.error.HTTPError("u", 429, "Too Many Requests", None, None), reloj=reloj)
+    assert f.obtener("USD", "COP")["fuente"] == "respaldo"
+    assert f.obtener("USD", "BRL")["fuente"] == "respaldo"
+    assert len(llamadas) == 1  # no se vuelve a consultar dentro de los 30 s

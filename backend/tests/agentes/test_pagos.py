@@ -232,3 +232,33 @@ def test_con_saldo_justo_lo_prioritario_se_decide_primero():
     assert decididas["internet"].estado == EstadoOperacion.APROBADA
     assert decididas["gimnasio"].estado == EstadoOperacion.REQUIERE_APROBACION
     assert decididas["gimnasio"].regla_aplicada == "seguridad.saldo_comprometido"
+
+
+# ---------------------------------------------------------------- multi-país (auditoría)
+
+from backend.agentes.pagos import proponer_pagos as _proponer_pagos
+from backend.core.modelos import Reglas as _Reglas
+from backend.core.modelos import cuenta_operativa
+
+
+@pytest.mark.parametrize(("moneda", "cuenta"), [("USD", "cuenta_usd"), ("ARS", "cuenta_ars"), ("COP", "cuenta_cop"),
+                                                ("BRL", "cuenta_brl"), ("MXN", "cuenta_mxn"), ("USDC", None)])
+def test_convencion_de_cuentas_operativas(moneda, cuenta):
+    assert cuenta_operativa(moneda) == cuenta
+
+
+def test_mandato_en_colombia_propone_todos_sus_gastos():
+    colombia = _Reglas.model_validate({"moneda_local": "COP", "pagos": {
+        "comercios_permitidos": ["arriendo", "internet", "streaming_plus"],
+        "gastos_fijos": [{"comercio": "arriendo", "monto": "1500000", "moneda": "COP", "prioridad": 1},
+                         {"comercio": "internet", "monto": "90000", "moneda": "COP", "prioridad": 1},
+                         {"comercio": "streaming_plus", "monto": "9.99", "moneda": "USD", "prioridad": 4}]}})
+    p = _proponer_pagos(colombia, set(), "hilo-col")
+    assert [(o.destino, o.origen) for o in p.operaciones] == [
+        ("comercio:arriendo", "cuenta_cop"), ("comercio:internet", "cuenta_cop"), ("comercio:streaming_plus", "cuenta_usd")]
+    assert p.avisos == []
+
+
+def test_un_comercio_repetido_en_el_plan_no_se_cuenta_como_inventado():
+    p = _proponer_pagos(_Reglas(), set(), "hilo-1", orden_pagos=["alquiler", "alquiler", "casino"])
+    assert p.avisos == ["El orden de pagos del plan incluía 1 comercio(s) que no son gastos fijos; se ignoran."]
