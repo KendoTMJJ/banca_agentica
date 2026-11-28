@@ -1,0 +1,103 @@
+"""Conexión a SQLite y creación de tablas.
+
+Cada llamada abre su propia conexión (barato en SQLite) para que varios hilos
+no compartan una transacción. WAL + busy_timeout permiten lecturas y escrituras
+concurrentes sin errores de "database is locked".
+"""
+
+import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+RAIZ_BACKEND = Path(__file__).resolve().parents[3]  # .../backend
+RUTA_POR_DEFECTO = RAIZ_BACKEND / "datos" / "banca.sqlite"
+
+_ruta: Path | None = None
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS operaciones (
+    id                 TEXT PRIMARY KEY,
+    clave_idempotencia TEXT NOT NULL UNIQUE,
+    thread_id          TEXT NOT NULL,
+    agente             TEXT NOT NULL,
+    tipo               TEXT NOT NULL,
+    monto              TEXT NOT NULL,
+    moneda             TEXT NOT NULL,
+    moneda_destino     TEXT,
+    origen             TEXT NOT NULL,
+    destino            TEXT NOT NULL,
+    motivo             TEXT NOT NULL,
+    estado             TEXT NOT NULL,
+    decision           TEXT,
+    regla_aplicada     TEXT,
+    explicacion        TEXT,
+    resultado_json     TEXT,
+    creado_en          TEXT NOT NULL,
+    decidido_en        TEXT,
+    ejecutado_en       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_operaciones_estado ON operaciones (estado);
+CREATE INDEX IF NOT EXISTS idx_operaciones_thread ON operaciones (thread_id);
+
+CREATE TABLE IF NOT EXISTS ejecuciones_operacion (
+    id                 TEXT PRIMARY KEY,
+    operacion_id       TEXT NOT NULL UNIQUE,
+    clave_idempotencia TEXT NOT NULL UNIQUE,
+    hash_payload       TEXT NOT NULL,
+    estado             TEXT NOT NULL CHECK (estado IN
+                       ('pendiente', 'procesando', 'completada', 'fallida', 'desconocida')),
+    referencia_externa TEXT,
+    resultado_json     TEXT,
+    creado_en          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS reglas (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    datos_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bitacora (
+    id           TEXT PRIMARY KEY,
+    operacion_id TEXT NOT NULL,
+    tipo         TEXT NOT NULL,
+    mensaje      TEXT NOT NULL,
+    fecha        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bitacora_operacion ON bitacora (operacion_id);
+"""
+
+
+def ruta_bd() -> Path:
+    if _ruta is not None:
+        return _ruta
+    return Path(os.getenv("RUTA_BD", RUTA_POR_DEFECTO))
+
+
+def configurar_bd(ruta: str | Path) -> None:
+    """Cambia la base de datos (lo usan las pruebas con una ruta temporal)."""
+    global _ruta
+    _ruta = Path(ruta)
+
+
+@contextmanager
+def conexion() -> Iterator[sqlite3.Connection]:
+    """Conexión en modo autocommit. Para transacciones explícitas: BEGIN IMMEDIATE ... COMMIT."""
+    ruta = ruta_bd()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(ruta, isolation_level=None, timeout=5)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA busy_timeout=5000")
+        yield con
+    finally:
+        con.close()
+
+
+def inicializar_bd() -> None:
+    """Crea las tablas si no existen. Se llama al arrancar la API y en las pruebas."""
+    with conexion() as con:
+        con.executescript(ESQUEMA)
