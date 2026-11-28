@@ -1,92 +1,173 @@
 """Ejecutor: lleva a Belo las operaciones aprobadas, una sola vez.
 
-Es el ÚNICO archivo de ``agentes/`` que escribe en Belo, y solo dentro de
-``ejecutar_operacion()`` (lo vigila ``tests/test_arquitectura.py``). El núcleo se encarga del
-resto: solo actúa si la operación está ``aprobada``, reserva la clave, ejecuta como máximo una
-vez, y ante un timeout la deja ``desconocida`` para reconciliar (nunca reintenta a ciegas).
+Es el ÚNICO archivo de ``agentes/`` que escribe en Belo (lo vigila ``tests/test_arquitectura.py``),
+y siempre a través del núcleo: el núcleo verifica que esté ``aprobada``, reserva la clave, guarda
+el id de la cotización antes de confirmar y cambia los estados. Este archivo solo dice QUÉ llamar.
 
-Cada tipo de operación va a su método de Belo, siempre con ``op.clave_idempotencia``:
+Belo real escribe en dos pasos (ver ``belo/cliente.py``): cotizar (no mueve nada) y confirmar
+(Belo le pide a la persona que apruebe). Por eso hay dos caminos:
 
-| Tipo                 | Método de Belo                                          |
-|----------------------|---------------------------------------------------------|
-| separar_impuestos    | mover_entre_cuentas(origen, destino, monto, moneda, clave) |
-| ahorro_rendimiento   | mover_a_rendimiento(monto, moneda, clave)               |
-| conversion           | convertir_moneda(de, a, monto, clave)                   |
-| pago                 | enviar_pago(destino, monto, moneda, concepto, clave)    |
-| congelar_tarjeta     | congelar_tarjeta(id_tarjeta, motivo, clave)             |
+| Tipo                 | Qué hace el ejecutor                                             | Queda en              |
+|----------------------|------------------------------------------------------------------|-----------------------|
+| conversion           | cotizar_conversion(de, a, monto) → confirmar_operacion(id, "conversion")        | esperando_confirmacion |
+| pago                 | cotizar_transferencia(dirección, tipo, monto, moneda) → confirmar(id, "transferencia") | esperando_confirmacion |
+| separar_impuestos    | NO llama a Belo (el MCP no mueve plata a alcancías): instrucción para la persona | esperando_persona     |
+| ahorro_rendimiento   | Igual que impuestos, hacia la alcancía de ahorro                 | esperando_persona     |
 
-Si Belo todavía no tiene el método (el simulador se está completando), la operación NO se toca:
-sigue ``aprobada``, queda un aviso y se ejecutará cuando se reanude el flujo con el método listo.
-Se verifica ANTES de llamar a ``ejecutar_operacion()``: si no, quedaría ``desconocida`` sin motivo.
+Después, el verificador (P2) lee las transacciones y las alcancías y pasa cada una a
+``ejecutada`` o ``fallida``.
+
+Si falta algo para ejecutar (un gasto fijo sin destino, una alcancía que no existe, un tipo que
+Belo no permite), la operación NO se toca: sigue ``aprobada``, queda un aviso y se intenta de nuevo
+al reanudar el flujo. Se verifica ANTES de entrar al núcleo; si no, quedaría a medio ejecutar.
 """
 
+from decimal import Decimal, InvalidOperation
+
 from backend.agentes.avisos import registrar_avisos
-from backend.core.ejecucion import ejecutar_operacion
+from backend.belo import ErrorBeloNoDisponible, ErrorBeloRechazo
+from backend.core.ejecucion import ejecutar_en_dos_fases, esperar_a_la_persona
 from backend.core.modelos import EstadoOperacion, Operacion, TipoOperacion
 from backend.core.operaciones import obtener_operacion
+from backend.core.reglas import nombre_comercio, obtener_reglas
 
-PREFIJO_TARJETA = "tarjeta:"
-
-METODOS_BELO = {
-    TipoOperacion.SEPARAR_IMPUESTOS: "mover_entre_cuentas",
-    TipoOperacion.AHORRO_RENDIMIENTO: "mover_a_rendimiento",
-    TipoOperacion.CONVERSION: "convertir_moneda",
-    TipoOperacion.PAGO: "enviar_pago",
-    TipoOperacion.CONGELAR_TARJETA: "congelar_tarjeta",
-}
+TIPOS_CON_COTIZACION = {TipoOperacion.CONVERSION, TipoOperacion.PAGO}
+TIPOS_A_ALCANCIA = {TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO}
+TIPO_EN_BELO = {TipoOperacion.CONVERSION: "conversion", TipoOperacion.PAGO: "transferencia"}
 
 
-def argumentos_belo(op: Operacion) -> tuple:
-    """Argumentos (posicionales, como en CONTRATOS §4) del método de Belo de cada tipo."""
-    monto, moneda, clave = str(op.monto), op.moneda.value, op.clave_idempotencia
-    if op.tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-        return op.origen, op.destino, monto, moneda, clave
-    if op.tipo == TipoOperacion.AHORRO_RENDIMIENTO:
-        return monto, moneda, clave
+class NoSePuedeEjecutar(Exception):
+    """Falta algo para ejecutar. La operación sigue aprobada y se reintenta al reanudar."""
+
+
+# ---------------------------------------------------------------- preparación (antes del núcleo)
+
+
+def destino_del_pago(op: Operacion) -> tuple[str, str]:
+    """(dirección, tipo) del gasto fijo del mandato al que va el pago."""
+    comercio = nombre_comercio(op.destino)
+    gasto = obtener_reglas().pagos.gasto_fijo(comercio)
+    if gasto is None:
+        raise NoSePuedeEjecutar(f"'{comercio}' ya no es un gasto fijo de tu mandato")
+    if gasto.destino is None:
+        raise NoSePuedeEjecutar(f"el gasto fijo de '{comercio}' no tiene a dónde pagar (falta el destino)")
+    return gasto.destino.direccion, gasto.destino.tipo
+
+
+def buscar_alcancia(op: Operacion, belo) -> dict:
+    """La alcancía destino (``op.destino`` es su id en Belo), con su saldo actual."""
+    alcancias = belo.obtener_alcancias(op.moneda.value)
+    alcancia = next((a for a in alcancias if str(a.get("id")) == op.destino), None)
+    if alcancia is None:
+        raise NoSePuedeEjecutar(f"no encontré la alcancía '{op.destino}' en {op.moneda.value}")
+    return alcancia
+
+
+def _mismo_monto(texto, esperado: Decimal) -> bool:
+    try:
+        return Decimal(str(texto)) == esperado
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+
+def _revisar_cotizacion(cotizacion: dict, op: Operacion) -> dict:
+    """Lo que cotizó Belo tiene que ser exactamente lo aprobado. Si no, no se confirma."""
+    if not isinstance(cotizacion, dict) or not cotizacion.get("id"):
+        raise ErrorBeloRechazo("cotizacion_sin_id")
+    if cotizacion.get("moneda") != op.moneda.value or not _mismo_monto(cotizacion.get("monto"), op.monto):
+        raise ErrorBeloRechazo("cotizacion_distinta_a_lo_aprobado")
+    return cotizacion
+
+
+# ---------------------------------------------------------------- los dos caminos
+
+
+def _cotizar(op: Operacion, belo, direccion: str | None, tipo_destino: str | None) -> dict:
+    """Paso 1: cotizar. No mueve dinero."""
+    monto = str(op.monto)
     if op.tipo == TipoOperacion.CONVERSION:
-        if op.moneda_destino is None:
-            raise ValueError("una conversión necesita moneda_destino")
-        return moneda, op.moneda_destino.value, monto, clave
+        cotizacion = belo.cotizar_conversion(op.moneda.value, op.moneda_destino.value, monto)
+    else:
+        cotizacion = belo.cotizar_transferencia(direccion, tipo_destino, monto, op.moneda.value)
+    return _revisar_cotizacion(cotizacion, op)
+
+
+def _confirmar(op: Operacion, belo, cotizacion: dict) -> dict:
+    """Paso 2: confirmar. Belo le pide a la persona que apruebe; no espera la respuesta."""
+    return belo.confirmar_operacion(cotizacion["id"], TIPO_EN_BELO[op.tipo])
+
+
+def _ejecutar_con_cotizacion(op: Operacion, belo) -> Operacion:
+    direccion = tipo_destino = None
+    if op.tipo == TipoOperacion.CONVERSION and op.moneda_destino is None:
+        raise NoSePuedeEjecutar("una conversión necesita moneda_destino")
     if op.tipo == TipoOperacion.PAGO:
-        return op.destino, monto, moneda, op.motivo, clave
-    if op.tipo == TipoOperacion.CONGELAR_TARJETA:
-        return op.destino.removeprefix(PREFIJO_TARJETA), op.motivo, clave
-    raise ValueError(f"tipo sin método de Belo: {op.tipo}")
+        direccion, tipo_destino = destino_del_pago(op)
+    return ejecutar_en_dos_fases(
+        op.id,
+        lambda o: _cotizar(o, belo, direccion, tipo_destino),
+        lambda o, cotizacion: _confirmar(o, belo, cotizacion),
+    )
+
+
+def instruccion_alcancia(op: Operacion, alcancia: dict) -> dict:
+    """Lo que la persona tiene que hacer en la app de Belo, y con qué saldo se compara después."""
+    nombre = alcancia.get("nombre") or op.destino
+    return {
+        "accion": "mover_a_alcancia",
+        "alcancia_id": op.destino,
+        "alcancia_nombre": nombre,
+        "monto": str(op.monto),
+        "moneda": op.moneda.value,
+        "saldo_antes": str(alcancia.get("saldo", "0")),
+        "texto": f"Mové {op.monto} {op.moneda.value} a tu alcancía «{nombre}».",
+    }
+
+
+def _ejecutar_a_alcancia(op: Operacion, belo) -> Operacion:
+    alcancia = buscar_alcancia(op, belo)   # lectura: si Belo no responde, la op no se toca
+    return esperar_a_la_persona(op.id, instruccion_alcancia(op, alcancia))
+
+
+# ---------------------------------------------------------------- nodo
 
 
 def ejecutar_aprobadas(ids_operaciones: list[str], belo) -> list[str]:
     """Ejecuta, en orden, las operaciones ``aprobada`` de la lista. Devuelve los avisos.
 
-    Idempotente: lo ya ejecutado (o en otro estado) se saltea, así que es seguro volver a
-    correrlo al reanudar el flujo.
+    Idempotente: lo que no está ``aprobada`` (ya en curso, esperando o terminada) se saltea,
+    así que es seguro volver a correrlo al reanudar el flujo.
     """
     avisos: list[str] = []
+
+    def avisar(op_id: str, texto: str) -> None:
+        aviso = f"ejecutor: {texto}"
+        registrar_avisos(op_id, [aviso])
+        avisos.append(aviso)
+
     for op_id in dict.fromkeys(ids_operaciones):
         op = obtener_operacion(op_id)
         if op.estado != EstadoOperacion.APROBADA:
             continue
-        nombre = METODOS_BELO.get(op.tipo)
-        metodo = getattr(belo, nombre, None) if nombre else None
         try:
-            argumentos = argumentos_belo(op)
-        except ValueError as error:
-            metodo, motivo = None, str(error)
-        else:
-            motivo = f"Belo todavía no permite '{nombre}'"
-        if metodo is None:
-            aviso = f"ejecutor: {motivo}: la operación sigue aprobada y se ejecutará al reanudar el flujo."
-            registrar_avisos(op_id, [aviso])
-            avisos.append(aviso)
+            if op.tipo in TIPOS_CON_COTIZACION:
+                final = _ejecutar_con_cotizacion(op, belo)
+            elif op.tipo in TIPOS_A_ALCANCIA:
+                final = _ejecutar_a_alcancia(op, belo)
+            else:
+                raise NoSePuedeEjecutar(f"Belo no permite '{op.tipo.value}' por API")
+        except NoSePuedeEjecutar as motivo:
+            avisar(op_id, f"{motivo}: la operación sigue aprobada y se ejecutará al reanudar el flujo.")
             continue
-        try:
-            final = ejecutar_operacion(op_id, lambda _op, metodo=metodo, argumentos=argumentos: metodo(*argumentos))
-        except Exception as error:  # noqa: BLE001 — el núcleo ya la dejó 'desconocida'; el flujo sigue
-            aviso = f"ejecutor: error inesperado al ejecutar ({type(error).__name__}); queda por verificar con Belo."
-            registrar_avisos(op_id, [aviso])
-            avisos.append(aviso)
+        except ErrorBeloNoDisponible:
+            avisar(op_id, "Belo no respondió al preparar la operación; sigue aprobada y se reintenta al reanudar.")
             continue
+        except Exception as error:  # noqa: BLE001 — el núcleo ya la dejó por verificar; el flujo sigue
+            avisar(op_id, f"error inesperado al ejecutar ({type(error).__name__}); queda por verificar con Belo.")
+            continue
+
         if final.estado == EstadoOperacion.DESCONOCIDA:
-            avisos.append(f"ejecutor: Belo no respondió al ejecutar {op_id}; queda por verificar (reconciliación).")
+            avisos.append(f"ejecutor: Belo no respondió al confirmar {op_id}; queda por verificar (reconciliación).")
         elif final.estado == EstadoOperacion.FALLIDA:
             avisos.append(f"ejecutor: Belo rechazó {op_id} ({(final.resultado or {}).get('error')}).")
     return avisos
