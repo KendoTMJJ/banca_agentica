@@ -4,6 +4,7 @@ import ActividadPage from "../pages/actividad/ActividadPage";
 import AprobacionesPage from "../pages/aprobaciones/AprobacionesPage";
 import DemoPage from "../pages/demo/DemoPage";
 import MandatoPage from "../pages/mandato/MandatoPage";
+import ErrorPage from "../pages/public/ErrorPage";
 import NotFoundPage from "../pages/public/NotFoundPage";
 import ResumenPage from "../pages/resumen/ResumenPage";
 
@@ -12,6 +13,7 @@ export const router = createBrowserRouter([
   {
     path: "/",
     element: <RootLayout />,
+    errorElement: <ErrorPage />,
     children: [
       { index: true, element: <ResumenPage /> },
       { path: "aprobaciones", element: <AprobacionesPage /> },
