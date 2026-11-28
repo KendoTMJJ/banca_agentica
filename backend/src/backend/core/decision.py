@@ -10,7 +10,7 @@ import os
 from decimal import Decimal
 from typing import NamedTuple
 
-from backend.belo import obtener_belo
+from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core._llaves import LLAVE_MOTOR, LLAVE_PERSONA
 from backend.core.bitacora import registrar_evento
 from backend.core.ingresos import obtener_ingreso
@@ -54,6 +54,9 @@ def permitir_respaldo() -> bool:
 
 def cotizacion_es_confiable(cotizaciones: dict[str, Decimal]) -> bool:
     for par, valor in cotizaciones.items():
+        # NaN, sNaN e infinito no se pueden comparar (Decimal lanza InvalidOperation): se descartan antes.
+        if not isinstance(valor, Decimal) or not valor.is_finite():
+            return False
         minimo, maximo = RANGOS_RAZONABLES.get(par, (Decimal(0), None))
         if valor <= 0 or valor < minimo or (maximo is not None and valor > maximo):
             return False
@@ -74,7 +77,9 @@ def obtener_cotizaciones(belo) -> Cotizacion:
         respuesta = consultar("USD", "ARS")
         cotizaciones = {"USD-ARS": Decimal(str(respuesta["tasa"]))}
         fuente = str(respuesta.get("fuente", "desconocida"))
-    except (KeyError, TypeError, AttributeError, ArithmeticError, ValueError):
+    except (KeyError, TypeError, AttributeError, ArithmeticError, ValueError, ErrorBeloNoDisponible):
+        # Respuesta rota o Belo sin responder la cotización: se sigue, pero nada que dependa
+        # de ella se aprueba solo.
         return Cotizacion(dict(COTIZACIONES_RESPALDO), False, "invalida")
     en_rango = cotizacion_es_confiable(cotizaciones)
     if fuente == "api":
@@ -99,13 +104,22 @@ def decidir_operacion(op_id: str, belo=None) -> Operacion:
 
     Idempotente: si la operación ya fue decidida (por ejemplo, una corrida anterior del
     grafo la reutilizó), la devuelve tal cual, sin volver a evaluarla.
+
+    Si Belo no responde al leer los saldos, lanza ErrorBeloNoDisponible: la operación
+    queda en 'propuesta' (con aviso en la bitácora) y se puede volver a decidir después.
+    Si solo falla la cotización, se sigue sin ella: lo que dependa de la cotización pide aprobación.
     """
     operacion = obtener_operacion(op_id)
     if operacion.estado != EstadoOperacion.PROPUESTA:
         return operacion
     belo = belo or obtener_belo()
     reglas = obtener_reglas()
-    saldos = [Saldo(**s) for s in belo.obtener_saldos()]
+    try:
+        saldos = [Saldo(**s) for s in belo.obtener_saldos()]
+    except (ErrorBeloNoDisponible, OSError) as error:
+        # Sin saldos no se puede decidir: la propuesta queda en 'propuesta' y se puede retomar.
+        registrar_evento(op_id, "error", "Belo no respondió al leer los saldos; la propuesta queda sin decidir")
+        raise ErrorBeloNoDisponible("No se pudieron leer los saldos de Belo; reintentar más tarde") from error
     cotizacion = obtener_cotizaciones(belo)
     cotizaciones = cotizacion.cotizaciones
     if not cotizacion.confiable:

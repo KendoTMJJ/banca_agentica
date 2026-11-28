@@ -16,6 +16,7 @@ from backend.core.decision import (
 from backend.core.ejecucion import ejecutar_operacion
 from backend.core.ingresos import obtener_ingreso, registrar_ingreso
 from backend.core.modelos import EstadoOperacion, OperacionInvalida, Reglas
+from backend.core.operaciones import obtener_operacion
 from backend.core.reglas import guardar_reglas
 
 
@@ -242,3 +243,47 @@ def test_cotizacion_anomala_con_pagos_en_ars_comprometidos_no_rompe(crear_operac
     assert final.estado == EstadoOperacion.APROBADA  # streaming en USD no necesita cotización
     alquiler = decidir_operacion(crear_operacion(**ALQUILER).id, belo=BeloLectura(ars="900000.00", tasa=tasa))
     assert alquiler.estado == EstadoOperacion.REQUIERE_APROBACION
+
+
+# ---------------------------------------------------------------- reporte del agente de ingresos
+
+
+@pytest.mark.parametrize("tasa", ["NaN", "sNaN", "-NaN", "Infinity", "-Infinity"])
+def test_cotizacion_no_finita_no_rompe_y_no_es_confiable(tasa):
+    assert obtener_cotizaciones(BeloLectura(tasa=tasa)).confiable is False
+
+
+def test_con_tasa_nan_el_flujo_sigue_y_pide_aprobacion(crear_operacion):
+    op = crear_operacion(tipo="conversion", monto=Decimal(100), moneda_destino="ARS", destino="cuenta_ars")
+    assert decidir_operacion(op.id, belo=BeloLectura(tasa="NaN")).estado == EstadoOperacion.REQUIERE_APROBACION
+
+
+class BeloCaido(BeloLectura):
+    def obtener_saldos(self):
+        from backend.belo import ErrorBeloNoDisponible
+
+        raise ErrorBeloNoDisponible("timeout")
+
+
+def test_belo_caido_al_leer_saldos_deja_la_propuesta_sin_decidir(crear_operacion):
+    from backend.belo import ErrorBeloNoDisponible
+    from backend.core.bitacora import listar_eventos
+
+    op = crear_operacion(**STREAMING)
+    with pytest.raises(ErrorBeloNoDisponible):
+        decidir_operacion(op.id, belo=BeloCaido())
+    assert obtener_operacion(op.id).estado == EstadoOperacion.PROPUESTA
+    assert any(e.tipo == "error" for e in listar_eventos(operacion_id=op.id))
+    # Cuando Belo vuelve, se retoma sin problema.
+    assert decidir_operacion(op.id, belo=BeloLectura()).estado == EstadoOperacion.APROBADA
+
+
+def test_belo_caido_solo_en_la_cotizacion_no_corta_el_flujo(crear_operacion):
+    from backend.belo import ErrorBeloNoDisponible
+
+    class SinCotizacion(BeloLectura):
+        def obtener_cotizacion(self, de, a):
+            raise ErrorBeloNoDisponible("timeout")
+
+    op = crear_operacion(**STREAMING)  # pago en USD: no necesita cotización
+    assert decidir_operacion(op.id, belo=SinCotizacion()).estado == EstadoOperacion.APROBADA
