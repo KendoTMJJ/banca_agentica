@@ -1,0 +1,27 @@
+.root-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.root-layout__main {
+  flex: 1;
+}
+
+/* Enlace para saltar la navegación con teclado */
+.saltar {
+  position: absolute;
+  left: var(--space-16);
+  top: -48px;
+  z-index: calc(var(--z-navbar) + 1);
+  background: var(--color-ink);
+  color: var(--color-void);
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  font-size: var(--text-body-sm);
+}
+
+.saltar:focus {
+  top: var(--space-12);
+}

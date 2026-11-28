@@ -1,0 +1,109 @@
+.navbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-navbar);
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.navbar__contenido {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  height: var(--navbar-height);
+  padding: 0 var(--space-24);
+  display: flex;
+  align-items: center;
+  gap: var(--space-32);
+}
+
+.navbar__marca {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.navbar__sello {
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1;
+  color: var(--color-violet);
+}
+
+.navbar__enlaces {
+  display: flex;
+  gap: var(--space-4);
+  flex: 1;
+}
+
+.navbar__enlace {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body-sm);
+  color: var(--muted);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.navbar__enlace:hover,
+.navbar__enlace.active {
+  color: var(--foreground);
+}
+
+.navbar__enlace.active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.navbar__contador {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-amber);
+  color: var(--color-void);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.navbar__estado {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.navbar__demo {
+  padding: 6px 14px;
+}
+
+@media (max-width: 860px) {
+  .navbar__contenido {
+    height: auto;
+    flex-wrap: wrap;
+    gap: var(--space-8) var(--space-16);
+    padding: var(--space-12) var(--space-16);
+  }
+
+  .navbar__enlaces {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;     /* se desliza con el dedo; la barra no aporta */
+  }
+
+  .navbar__enlaces::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navbar__estado {
+    margin-left: auto;
+  }
+}

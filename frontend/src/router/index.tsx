@@ -1,0 +1,26 @@
+import { createBrowserRouter } from "react-router-dom";
+import RootLayout from "../layouts/RootLayout";
+import ActividadPage from "../pages/actividad/ActividadPage";
+import AprobacionesPage from "../pages/aprobaciones/AprobacionesPage";
+import DemoPage from "../pages/demo/DemoPage";
+import MandatoPage from "../pages/mandato/MandatoPage";
+import NotFoundPage from "../pages/public/NotFoundPage";
+import ResumenPage from "../pages/resumen/ResumenPage";
+
+export const router = createBrowserRouter([
+  // ── App de la persona
+  {
+    path: "/",
+    element: <RootLayout />,
+    children: [
+      { index: true, element: <ResumenPage /> },
+      { path: "aprobaciones", element: <AprobacionesPage /> },
+      { path: "actividad", element: <ActividadPage /> },
+      { path: "mandato", element: <MandatoPage /> },
+      // ── Demo (disparadores de lo que haría una persona)
+      { path: "demo", element: <DemoPage /> },
+      // ── 404
+      { path: "*", element: <NotFoundPage /> },
+    ],
+  },
+]);
