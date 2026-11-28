@@ -278,8 +278,11 @@ const PanelPorQue = ({ op, frase }: { op: Operacion; frase?: string }) => (
   </section>
 );
 
-const PanelSaldos = ({ alcancias }: { alcancias: Alcancia[] }) => {
+const PanelSaldos = ({ alcancias, monedaLocal }: { alcancias: Alcancia[]; monedaLocal: string | null }) => {
   const saldos = useConsulta(cuentaService.saldos, 10000, "No se pudieron leer tus saldos en belo.");
+  // belo devuelve una cuenta por moneda aunque esté vacía: se muestran dólares, la moneda local
+  // y cualquier otra que tenga saldo.
+  const visibles = (saldos.datos ?? []).filter((s) => s.moneda === "USD" || s.moneda === monedaLocal || Number(s.disponible) > 0);
   return (
     <section className='panel saldos' aria-labelledby='titulo-saldos'>
       <span id='titulo-saldos' className='etiqueta'>Tus saldos en belo</span>
@@ -287,7 +290,7 @@ const PanelSaldos = ({ alcancias }: { alcancias: Alcancia[] }) => {
       {saldos.cargando && !saldos.datos && <p className='cargando'>Leyendo tus saldos…</p>}
       {saldos.datos && saldos.datos.length === 0 && <p className='saldos__vacio'>Tu cuenta todavía no tiene saldo.</p>}
       <dl className='saldos__lista'>
-        {(saldos.datos ?? []).map((s) => (
+        {visibles.map((s) => (
           <div key={s.cuenta} className='saldos__fila'>
             <dt className='saldos__cuenta'>{describirCuenta(s.cuenta, s.moneda).nombre}</dt>
             <dd className='saldos__monto cifra'>{formatearMonto(s.disponible, s.moneda)}</dd>
@@ -352,7 +355,7 @@ const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImp
         {grupo && destacada && (
           <PanelPorQue op={destacada} frase={explicacion.datos?.frases[destacada.id]} />
         )}
-        <PanelSaldos alcancias={alcancias} />
+        <PanelSaldos alcancias={alcancias} monedaLocal={cotizacion?.moneda_local ?? null} />
       </div>
     </>
   );
