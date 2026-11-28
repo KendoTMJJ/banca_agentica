@@ -231,6 +231,11 @@ def belo_archivo_tokens() -> Path:
     return ruta("BELO_ARCHIVO_TOKENS", ruta_datos() / "belo_oauth.json")
 
 
+def belo_verificar_segundos() -> float:
+    """Cada cuántos segundos se revisa en Belo lo que espera a la persona. 0 = solo con POST /verificacion."""
+    return numero("BELO_VERIFICAR_SEGUNDOS", 10.0, minimo=0)
+
+
 def belo_revisar_ingresos_segundos() -> float:
     """Cada cuántos segundos se revisan los depósitos nuevos. 0 = solo con POST /ingresos/revisar."""
     return numero("BELO_REVISAR_INGRESOS_SEGUNDOS", 20.0, minimo=0)
@@ -272,6 +277,12 @@ def cotizacion_timeout() -> float:
 def cotizacion_offline() -> bool:
     """true: usar la tasa de respaldo sin llamar a la API (demo sin internet)."""
     return booleano("BELO_COTIZACION_OFFLINE", False)
+
+
+def historial_semilla() -> bool:
+    """true: los agentes leen, además de los movimientos de Belo, tres meses de historial ficticio
+    de Valentina (``belo/historial_semilla.json``). Solo lectura: nunca se toma como un ingreso nuevo."""
+    return booleano("HISTORIAL_SEMILLA", False)
 
 
 def permitir_cotizacion_respaldo() -> bool:

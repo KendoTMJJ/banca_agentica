@@ -12,7 +12,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend import (
     config,  # primero: carga backend/.env antes que cualquier otro módulo
 )
-from backend.api import consultas, demo, explicaciones, flujos, ingresos, operaciones
+from backend.api import (
+    consultas,
+    demo,
+    explicaciones,
+    facturas,
+    flujos,
+    ingresos,
+    inteligencia,
+    operaciones,
+    verificacion,
+)
 from backend.api import dependencias as deps
 from backend.api.errores import registrar_manejadores
 from backend.core.db import inicializar_bd
@@ -34,9 +44,19 @@ async def ciclo_de_vida(_: FastAPI):
         vigia = ingresos.Vigia(deps.obtener_cliente_belo,
                                deps.obtener_flujo, segundos)
         vigia.iniciar()
+    # Otro vigía cierra lo que espera a la persona en Belo y reanuda los flujos (BELO_VERIFICAR_SEGUNDOS).
+    verificador = None
+    if config.belo_verificar_segundos() > 0:
+        verificador = verificacion.Vigia(deps.obtener_cliente_belo, deps.obtener_flujo,
+                                         config.belo_verificar_segundos())
+        verificador.iniciar()
     yield
-    if vigia is not None:
-        vigia.detener()
+    for hilo in (vigia, verificador):
+        if hilo is not None:
+            hilo.detener()
+    belo = deps.obtener_cliente_belo()
+    if hasattr(belo, "cerrar"):
+        belo.cerrar()   # la sesión MCP con Belo real cierra en orden
 
 
 app = FastAPI(
@@ -65,8 +85,14 @@ app.include_router(flujos.router)
 app.include_router(explicaciones.router)
 app.include_router(ingresos.router)
 app.include_router(demo.router)
+app.include_router(facturas.router)
+app.include_router(verificacion.router)
+app.include_router(inteligencia.router)
 
 
 @app.get("/salud", tags=["sistema"])
 def salud():
-    return {"estado": "ok", "grafo_conectado": not getattr(deps.obtener_flujo(), "provisional", False)}
+    """``belo_modo``: "mcp" (Belo real) o "simulado". El frontend muestra los controles de la demo que
+    corresponden: con Belo real, depositar, confirmar y mover a la alcancía se hacen en la app de Belo."""
+    return {"estado": "ok", "grafo_conectado": not getattr(deps.obtener_flujo(), "provisional", False),
+            "belo_modo": config.belo_modo(), "historial_semilla": config.historial_semilla()}

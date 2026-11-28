@@ -14,7 +14,8 @@ function linkSeguro(valor: unknown): string | null {
 const PendienteEnBelo = ({ op }: { op: Operacion }) => {
   const r = op.resultado ?? {};
   const link = linkSeguro(r.link);
-  const instruccion = typeof r.texto === "string" ? r.texto : null;
+  const paso = (r.instruccion ?? {}) as { texto?: unknown };
+  const instruccion = typeof paso.texto === "string" ? paso.texto : null;
   return (
     <article className='tarjeta pendiente'>
       <div className='pendiente__fila'>

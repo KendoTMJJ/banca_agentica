@@ -42,6 +42,7 @@ from backend.agentes.llm import (
 )
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.decision import sobrante_actual
+from backend.core.historial import obtener_historial, panorama_del_mes
 from backend.core.modelos import (
     Agente,
     ClaveReutilizada,
@@ -68,7 +69,8 @@ ESCAPE_MENOR = chr(92) + "u003c"
 class LectorBelo:
     """Deja pasar SOLO las lecturas que usa este agente. Escribir en Belo es del ejecutor."""
 
-    PERMITIDAS = frozenset({"obtener_saldos", "obtener_cotizacion", "obtener_rendimientos", "obtener_alcancias"})
+    PERMITIDAS = frozenset({"obtener_saldos", "obtener_cotizacion", "obtener_rendimientos", "obtener_alcancias",
+                            "obtener_movimientos"})
 
     def __init__(self, cliente) -> None:
         self._cliente = cliente
@@ -166,6 +168,7 @@ class PropuestaReparto(BaseModel):
     ronda: int = Field(default=1, ge=1)
     pedidos: list[str] = Field(default_factory=list)   # mensajes de la persona, en orden
     max_rondas: int = MAX_RONDAS
+    contexto_mes: dict | None = None    # lo que se tuvo en cuenta del historial (cobros que faltan, gastos)
 
 
 def repartir(sobrante: Decimal, porcentaje: Decimal) -> tuple[Decimal, Decimal]:
@@ -191,6 +194,9 @@ rinde en Belo y queda disponible para imprevistos).
 Decides un solo número: porcentaje_ahorro, entre 0 y 100, la parte del sobrante que va a la alcancía.
 Compara los rendimientos que muestran los datos y piensa en la liquidez: un sobrante chico conviene
 dejarlo más disponible; uno grande, ahorrarlo más.
+Mira contexto_del_mes: si todavía faltan cobros habituales (sobre todo de un cliente que suele
+atrasarse) o hay gastos fijos que vencen pronto, conviene ahorrar menos este mes y dejar más líquido;
+si el mes viene completo, se puede ahorrar más. Dilo en la razón sin repetir montos.
 
 Si hay pedidos_de_la_persona, el último manda: adáptate a él dentro de 0 a 100. Si pide algo que no
 puedes hacer (mover más que el sobrante, otro destino, comprar cripto u otras inversiones), propón lo
@@ -201,9 +207,27 @@ La razón: una o dos frases cortas en español neutro, en primera persona ("prop
 persona de "tú". No repitas montos ni inventes números que no estén en los datos."""
 
 
+def contexto_del_mes(panorama: dict | None) -> dict | None:
+    """Lo que el reparto necesita del panorama del mes (sin montos de más)."""
+    if not panorama:
+        return None
+    return {
+        "dia_del_mes": panorama.get("dia_del_mes"),
+        "ingresos_este_mes_usd": panorama.get("ingresos_este_mes_usd"),
+        "ingreso_promedio_mensual_usd": panorama.get("ingreso_promedio_mensual_usd"),
+        "cobros_habituales_que_faltan": [
+            {"cliente": c["cliente"], "atraso_promedio_dias": c.get("atraso_promedio_dias")}
+            for c in panorama.get("cobros_esperados") or []],
+        "cobros_que_faltan_usd": panorama.get("cobros_esperados_total_usd"),
+        "gastos_fijos_sin_pagar": [
+            {"comercio": g["comercio"], "dias_restantes": g.get("dias_restantes")}
+            for g in panorama.get("gastos_proximos") or []],
+    }
+
+
 def construir_mensajes(sobrante: Decimal, moneda: Moneda, rendimiento_alcancia: str | None,
                        rendimiento_liquido: str | None, previa: PropuestaReparto | None,
-                       pedidos: list[str]) -> list:
+                       pedidos: list[str], contexto: dict | None = None) -> list:
     datos = {
         "sobrante": str(sobrante),
         "moneda": moneda.value,
@@ -211,6 +235,7 @@ def construir_mensajes(sobrante: Decimal, moneda: Moneda, rendimiento_alcancia: 
         "rendimiento_anual_cuenta": rendimiento_liquido,
         "propuesta_anterior_porcentaje_ahorro": str(previa.porcentaje_ahorro) if previa else None,
         "pedidos_de_la_persona": pedidos,
+        "contexto_del_mes": contexto,
     }
     contenido = "<datos>\n" + json.dumps(datos, ensure_ascii=False, indent=2).replace("<", ESCAPE_MENOR) + "\n</datos>"
     return [SystemMessage(INSTRUCCIONES), HumanMessage(contenido)]
@@ -232,6 +257,26 @@ def _consultar_llm(llm, mensajes: list) -> tuple[Decimal, str]:
 
 # ---------------------------------------------------------------- proponer (cálculo, sin escrituras)
 
+RAZON_MES_CORTO = ("Propongo guardar la mitad de lo que sobra y dejar el resto en tu cuenta: todavía faltan "
+                   "cobros habituales este mes y conviene tener liquidez. Puedes ajustarlo.")
+
+
+def mes_corto(contexto: dict | None) -> bool:
+    """Faltan cobros habituales y, además, hay un gasto fijo que vence en 5 días o menos (o ya venció)
+    o lo cobrado este mes va por debajo del 60 % de un mes habitual."""
+    if not contexto or not contexto.get("cobros_habituales_que_faltan"):
+        return False
+    gasto_cerca = any(g.get("dias_restantes") is not None and g["dias_restantes"] <= 5
+                      for g in contexto.get("gastos_fijos_sin_pagar") or [])
+    try:
+        cobrado = Decimal(str(contexto.get("ingresos_este_mes_usd")))
+        habitual = Decimal(str(contexto.get("ingreso_promedio_mensual_usd")))
+        mes_flojo = habitual > 0 and cobrado < habitual * Decimal("0.6")
+    except ArithmeticError:
+        mes_flojo = False
+    return gasto_cerca or mes_flojo
+
+
 RAZON_RESPALDO = ("Propongo guardar todo lo que sobra en tu alcancía de ahorro: es la opción más "
                   "conservadora. Puedes ajustarlo o dejar una parte en tu cuenta.")
 
@@ -247,8 +292,10 @@ def proponer_reparto(
     pedido: PedidoPersona | None = None,
     rendimiento_alcancia: str | None = None,
     rendimiento_liquido: str | None = None,
+    panorama: dict | None = None,
 ) -> PropuestaReparto:
     """Arma la propuesta. No guarda nada. Ante cualquier falla del LLM, respaldo o la anterior."""
+    contexto = contexto_del_mes(panorama)
     pedidos = list(previa.pedidos) if previa else []
     if pedido and pedido.mensaje:
         pedidos.append(pedido.mensaje)
@@ -260,6 +307,7 @@ def proponer_reparto(
             ahorro=ahorro, liquido=liquido, alcancia=reglas.ingresos.alcancia_ahorro,
             rendimiento_alcancia=rendimiento_alcancia, rendimiento_liquido=rendimiento_liquido,
             razon=razon, fuente=fuente, ronda=previa.ronda + 1 if previa else 1, pedidos=pedidos,
+            contexto_mes=contexto,
         )
 
     def anterior_o_respaldo(motivo: str) -> PropuestaReparto:
@@ -267,6 +315,12 @@ def proponer_reparto(
             avisos.append(f"{motivo} Mantengo la propuesta anterior; si quieres, indícame el porcentaje a ahorrar.")
             return propuesta(previa.porcentaje_ahorro, previa.razon, "anterior")
         avisos.append(f"{motivo} Uso el plan de respaldo.")
+        return respaldo()
+
+    def respaldo() -> PropuestaReparto:
+        """Sin IA: todo al ahorro, salvo que el mes venga corto (faltan cobros y hay gastos cerca)."""
+        if mes_corto(contexto):
+            return propuesta(Decimal(50), RAZON_MES_CORTO, "respaldo")
         return propuesta(CIEN, RAZON_RESPALDO, "respaldo")
 
     # 1. La persona dijo el porcentaje: manda ella (sin LLM).
@@ -281,11 +335,12 @@ def proponer_reparto(
             return anterior_o_respaldo("Sin un modelo de IA no puedo interpretar tu mensaje.")
         if modelo_configurado("reparto"):
             avisos.append("No se pudo crear el modelo de IA configurado; uso el plan de respaldo.")
-        return propuesta(CIEN, RAZON_RESPALDO, "respaldo")
+        return respaldo()
 
     # 3. El LLM elige el porcentaje; Python lo valida y calcula los montos.
     try:
-        mensajes = construir_mensajes(sobrante, moneda, rendimiento_alcancia, rendimiento_liquido, previa, pedidos)
+        mensajes = construir_mensajes(sobrante, moneda, rendimiento_alcancia, rendimiento_liquido, previa, pedidos,
+                                      contexto)
         porcentaje, razon = _consultar_llm(llm, mensajes)
     except TiempoAgotado:
         return anterior_o_respaldo("La IA tardó demasiado.")
@@ -356,9 +411,10 @@ def proponer_en_flujo(estado: dict, llm: Any) -> dict:
         return _sin_reparto(avisos)
 
     rendimiento_alcancia, rendimiento_liquido = _rendimientos(belo, reglas, evento.moneda)
+    panorama = panorama_del_mes(obtener_historial(belo).movimientos, reglas)
     propuesta = proponer_reparto(
         evento.ingreso_id, evento.moneda, sobrante.monto, reglas, llm, avisos, previa, pedido,
-        rendimiento_alcancia, rendimiento_liquido,
+        rendimiento_alcancia, rendimiento_liquido, panorama,
     )
     return {
         "reparto": propuesta.model_dump(mode="json"),

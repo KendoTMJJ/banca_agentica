@@ -526,6 +526,7 @@ def contexto_desde_base(
     cotizacion_confiable: bool = True,
     referencia: datetime | None = None,
     cotizaciones_para_totales: dict[str, Decimal] | None = None,
+    pagos_fuera: list | None = None,
 ) -> ContextoEvaluacion:
     """Arma el contexto con datos de la base, no con lo que diga el agente.
 
@@ -533,15 +534,26 @@ def contexto_desde_base(
     `cotizaciones_para_totales` solo sirve para SUMAR lo ya comprometido, que puede incluir
     operaciones en otra moneda si la persona cambió de país (p. ej. pagos en ARS y ahora un
     mandato en COP). Por defecto son las mismas.
+
+    `pagos_fuera` (``core.historial.PagoFuera``): gastos fijos que la persona ya pagó este mes por
+    su cuenta en Belo. Cuentan como pagados (no se pagan dos veces) y suman al presupuesto.
     """
     totales = cotizaciones_para_totales or cotizaciones
+    pagos_fuera = pagos_fuera or []
+    gastado_fuera = Decimal(0)
+    moneda_presupuesto = reglas.pagos.presupuesto_mensual.moneda
+    for pago in pagos_fuera:
+        convertido = convertir(pago.monto, Moneda(pago.moneda), moneda_presupuesto, totales)
+        if convertido is None:
+            raise ValueError(f"Falta la cotización {pago.moneda}-{moneda_presupuesto}")
+        gastado_fuera += convertido
     return ContextoEvaluacion(
         cotizaciones=cotizaciones,
         cotizacion_confiable=cotizacion_confiable,
         ingreso=ingreso,
         ingreso_ya_repartido=tipos_repartidos_del_ingreso(ingreso.id, operacion_id) if ingreso else set(),
-        gastado_en_mes=calcular_gastado_en_mes(reglas, totales, referencia),
-        gastos_fijos_pagados=comercios_pagados_en_mes(referencia),
+        gastado_en_mes=calcular_gastado_en_mes(reglas, totales, referencia) + gastado_fuera,
+        gastos_fijos_pagados=comercios_pagados_en_mes(referencia) | {p.comercio for p in pagos_fuera},
         conversiones_en_curso=calcular_conversiones_en_curso(reglas, totales),
         salidas_en_curso=calcular_salidas_en_curso(),
         pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, totales, referencia),

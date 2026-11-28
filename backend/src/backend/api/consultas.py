@@ -1,7 +1,7 @@
 """Lecturas para el frontend: saldos, cotización, bitácora y el mandato (reglas)."""
 
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
@@ -27,6 +27,26 @@ class CotizacionVista(BaseModel):
 def saldos(belo: BeloDep):
     """503 si Belo no responde."""
     return [Saldo(**s) for s in belo.obtener_saldos()]
+
+
+class AlcanciaVista(BaseModel):
+    id: str
+    nombre: str | None = None
+    moneda: str | None = None
+    saldo: str | None = None
+    rendimiento: str | None = None
+    uso: Literal["impuestos", "ahorro"] | None = None   # para qué la usa el mandato, si la usa
+
+
+@router.get("/alcancias", response_model=list[AlcanciaVista])
+def alcancias(belo: BeloDep):
+    """Las alcancías de Belo (para elegir en el mandato), marcando cuáles usa. 503 si Belo no responde."""
+    ingresos = obtener_reglas().ingresos
+    usos = {ingresos.alcancia_impuestos: "impuestos", ingresos.alcancia_ahorro: "ahorro"}
+    return [AlcanciaVista(id=str(a.get("id")), nombre=a.get("nombre"), moneda=a.get("moneda"),
+                          saldo=None if a.get("saldo") is None else str(a.get("saldo")),
+                          rendimiento=a.get("rendimiento"), uso=usos.get(str(a.get("id"))))
+            for a in belo.obtener_alcancias()]
 
 
 @router.get("/cotizacion", response_model=CotizacionVista)

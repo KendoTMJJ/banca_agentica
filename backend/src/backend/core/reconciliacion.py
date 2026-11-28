@@ -1,9 +1,9 @@
 """Reconciliación y recuperación tras cortes (CONTRATOS §6).
 
-Un timeout no dice si Belo procesó o no. En vez de reintentar a ciegas,
-se le pregunta a Belo por la clave de idempotencia y se actúa según la respuesta.
-
-Requiere que el cliente de Belo tenga consultar_operacion(clave_idempotencia).
+Un timeout no dice si Belo procesó o no. En vez de reintentar a ciegas, se le pregunta a Belo
+por la transacción (el id de la cotización, guardado antes de confirmar) y se actúa según la
+respuesta: completada → ejecutada; no existe o fallida → fallida; espera la aprobación de la
+persona → esperando_confirmacion (la cierra el verificador).
 """
 
 from backend.belo import ErrorBeloNoDisponible
@@ -21,14 +21,27 @@ from backend.core.operaciones import listar_operaciones, obtener_operacion
 EJECUTANDO, DESCONOCIDA = EstadoOperacion.EJECUTANDO, EstadoOperacion.DESCONOCIDA
 
 
+def clave_en_belo(op: Operacion) -> str:
+    """Por qué id preguntarle a Belo: el de la transacción cotizada (guardado ANTES de confirmar).
+
+    Belo no conoce nuestra clave de idempotencia; solo se usa si la operación nunca tuvo un id
+    de Belo (ejecuciones de un paso, de antes de las dos fases).
+    """
+    reserva = gestor_idempotencia.obtener_estado(op.clave_idempotencia)
+    if reserva and reserva.referencia_externa:
+        return reserva.referencia_externa
+    return str((op.resultado or {}).get("id_belo") or op.clave_idempotencia)
+
+
 def reconciliar(op_id: str, belo) -> Operacion:
     """Resuelve una operación 'desconocida'. Si Belo no responde, la deja igual."""
     op = obtener_operacion(op_id)
     if op.estado != DESCONOCIDA:
         return op
 
+    clave = clave_en_belo(op)
     try:
-        respuesta = belo.consultar_operacion(op.clave_idempotencia)
+        respuesta = belo.consultar_operacion(clave)
     except ErrorBeloNoDisponible:
         registrar_evento(op_id, "reconciliacion", "Belo sigue sin responder; se reintentará la consulta")
         return op
@@ -42,6 +55,13 @@ def reconciliar(op_id: str, belo) -> Operacion:
             return transicionar(
                 op_id, DESCONOCIDA, EstadoOperacion.EJECUTADA,
                 mensaje="Belo confirma que se procesó una sola vez", resultado=resultado,
+            )
+        if respuesta.get("encontrada") and respuesta.get("estado") == "esperando_aprobacion":
+            # El timeout fue al confirmar, pero Belo sí le pidió la aprobación a la persona.
+            return transicionar(
+                op_id, DESCONOCIDA, EstadoOperacion.ESPERANDO_CONFIRMACION,
+                mensaje="Belo recibió la confirmación: espera que la persona la apruebe",
+                resultado={**(op.resultado or {}), "id_belo": clave},
             )
         if not respuesta.get("encontrada"):
             gestor_idempotencia.marcar_fallida(op.clave_idempotencia, "no_procesada_en_belo")
