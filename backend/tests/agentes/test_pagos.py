@@ -242,7 +242,7 @@ from backend.core.modelos import cuenta_operativa
 
 
 @pytest.mark.parametrize(("moneda", "cuenta"), [("USD", "cuenta_usd"), ("ARS", "cuenta_ars"), ("COP", "cuenta_cop"),
-                                                ("BRL", "cuenta_brl"), ("MXN", "cuenta_mxn"), ("USDC", None)])
+                                                ("BRL", "cuenta_brl"), ("MXN", "cuenta_mxn"), ("USDC", "cuenta_usdc")])
 def test_convencion_de_cuentas_operativas(moneda, cuenta):
     assert cuenta_operativa(moneda) == cuenta
 
@@ -250,9 +250,13 @@ def test_convencion_de_cuentas_operativas(moneda, cuenta):
 def test_mandato_en_colombia_propone_todos_sus_gastos():
     colombia = _Reglas.model_validate({"moneda_local": "COP", "pagos": {
         "comercios_permitidos": ["arriendo", "internet", "streaming_plus"],
-        "gastos_fijos": [{"comercio": "arriendo", "monto": "1500000", "moneda": "COP", "prioridad": 1},
-                         {"comercio": "internet", "monto": "90000", "moneda": "COP", "prioridad": 1},
-                         {"comercio": "streaming_plus", "monto": "9.99", "moneda": "USD", "prioridad": 4}]}})
+        "gastos_fijos": [
+            {"comercio": "arriendo", "monto": "1500000", "moneda": "COP", "prioridad": 1,
+             "destino": {"direccion": "arriendo.chapinero", "tipo": "ALIAS"}},
+            {"comercio": "internet", "monto": "90000", "moneda": "COP", "prioridad": 1,
+             "destino": {"direccion": "internet.hogar.co", "tipo": "ALIAS"}},
+            {"comercio": "streaming_plus", "monto": "9.99", "moneda": "USD", "prioridad": 4,
+             "destino": {"direccion": "cobros@streamingplus.example", "tipo": "EMAIL"}}]}})
     p = _proponer_pagos(colombia, set(), "hilo-col")
     assert [(o.destino, o.origen) for o in p.operaciones] == [
         ("comercio:arriendo", "cuenta_cop"), ("comercio:internet", "cuenta_cop"), ("comercio:streaming_plus", "cuenta_usd")]

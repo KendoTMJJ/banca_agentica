@@ -112,6 +112,18 @@ class GestorIdempotencia:
             )
         return cursor.rowcount == 1
 
+    def guardar_referencia(self, clave: str, referencia_externa: str, resultado: dict) -> bool:
+        """Guarda el id de Belo (la cotización) mientras se procesa, ANTES de confirmar.
+
+        Si el proceso se corta o Belo no responde al confirmar, con este id se puede preguntar
+        a Belo qué pasó con ESA transacción, en vez de adivinar.
+        """
+        return self._cambiar_estado(
+            clave, EstadoEjecucion.PROCESANDO, (EstadoEjecucion.PROCESANDO,),
+            referencia_externa=referencia_externa,
+            resultado_json=json.dumps(resultado),
+        )
+
     def marcar_completada(self, clave: str, referencia_externa: str | None, resultado: dict) -> bool:
         return self._cambiar_estado(
             clave, EstadoEjecucion.COMPLETADA,

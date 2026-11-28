@@ -141,6 +141,7 @@ class Explicacion(BaseModel):
 POR_QUE: dict[str, str] = {
     "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tu mandato no reparte automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
+    "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tu mandato.",
     "ingresos.ahorro_fuera_de_rango": "El ahorro propuesto quedaba fuera del rango que definiste.",
     "conversion.destino": "La conversión iba a una cuenta que no es tuya en moneda local.",
     "conversion.moneda": "Solo se convierte de dólares a tu moneda local.",

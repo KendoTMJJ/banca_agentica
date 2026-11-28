@@ -124,32 +124,39 @@ def test_pago_pequeno_permitido_es_auto():
 
 
 def test_5_impuestos_con_porcentaje_exacto_es_auto():
-    d = decidir(op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(200), destino="reserva_impuestos"))
+    d = decidir(op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(200), destino="1"))
     assert (d.decision, d.regla_aplicada) == (TipoDecision.AUTO, "ingresos.porcentaje_impuestos")
 
 
 @pytest.mark.parametrize("monto", [Decimal("199.99"), Decimal(250)])
 def test_5_impuestos_con_otro_monto_pregunta(monto):
-    d = decidir(op(agente="ingresos", tipo="separar_impuestos", monto=monto, destino="reserva_impuestos"))
+    d = decidir(op(agente="ingresos", tipo="separar_impuestos", monto=monto, destino="1"))
     assert d.decision == TipoDecision.REQUIERE_APROBACION
 
 
 def test_5_impuestos_sin_ingreso_base_pregunta():
     d = decidir(
-        op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(200), destino="reserva_impuestos"),
+        op(agente="ingresos", tipo="separar_impuestos", monto=Decimal(200), destino="1"),
         contexto=ContextoEvaluacion(),
     )
     assert d.decision == TipoDecision.REQUIERE_APROBACION
 
 
 def test_5_ahorro_exacto_al_destino_correcto_es_auto():
-    d = decidir(op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(100), destino="rendimiento_usdc"))
+    d = decidir(op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(100), destino="2"))
     assert d.decision == TipoDecision.AUTO
 
 
-def test_5_ahorro_a_otro_destino_pregunta():
-    d = decidir(op(agente="ingresos", tipo="ahorro_rendimiento", monto=Decimal(100), destino="cuenta_ars"))
-    assert d.decision == TipoDecision.REQUIERE_APROBACION
+@pytest.mark.parametrize(("tipo", "monto", "destino"), [
+    ("ahorro_rendimiento", Decimal(100), "cuenta_ars"),
+    ("ahorro_rendimiento", Decimal(100), "rendimiento_usdc"),   # el destino viejo ya no vale
+    ("ahorro_rendimiento", Decimal(100), "1"),                  # la alcancía de impuestos
+    ("separar_impuestos", Decimal(200), "reserva_impuestos"),
+    ("separar_impuestos", Decimal(200), "2"),                   # la alcancía de ahorro
+])
+def test_5_impuestos_o_ahorro_fuera_de_su_alcancia_se_bloquea(tipo, monto, destino):
+    d = decidir(op(agente="ingresos", tipo=tipo, monto=monto, destino=destino))
+    assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "ingresos.alcancia_distinta")
 
 
 # ---------------------------------------------------------------- 6: conversión con tope del núcleo
@@ -241,7 +248,7 @@ def test_reglas_por_defecto_y_guardadas():
 
 
 def impuestos(**cambios) -> Operacion:
-    datos = {"agente": "ingresos", "tipo": "separar_impuestos", "monto": Decimal(200), "destino": "reserva_impuestos"}
+    datos = {"agente": "ingresos", "tipo": "separar_impuestos", "monto": Decimal(200), "destino": "1"}
     return op(**{**datos, **cambios})
 
 
@@ -261,7 +268,7 @@ def test_impuestos_de_un_ingreso_ya_repartido_se_bloquean():
 
 def test_ahorro_sigue_permitido_si_solo_se_repartieron_impuestos():
     contexto = CONTEXTO.model_copy(update={"ingreso_ya_repartido": {"separar_impuestos"}})
-    d = decidir(impuestos(tipo="ahorro_rendimiento", monto=Decimal(100), destino="rendimiento_usdc"), contexto=contexto)
+    d = decidir(impuestos(tipo="ahorro_rendimiento", monto=Decimal(100), destino="2"), contexto=contexto)
     assert d.decision == TipoDecision.AUTO
 
 
@@ -338,12 +345,23 @@ def test_calcular_porcentaje_redondea_igual_para_motor_y_agente(monto, porcentaj
 def test_el_motor_usa_el_mismo_calculo_que_el_agente():
     ingreso = Ingreso(monto="1000.05", moneda="USD", cliente="x")
     reglas = Reglas.model_validate({"ingresos": {"porcentaje_ahorro": "15"}})
-    propuesta = op(agente="ingresos", tipo="ahorro_rendimiento", destino="rendimiento_usdc",
+    propuesta = op(agente="ingresos", tipo="ahorro_rendimiento", destino="2",
                    monto=calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_ahorro))
     d = decidir(propuesta, contexto=ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=ingreso), reglas=reglas)
     assert d.decision == TipoDecision.AUTO
 
 
-def test_destino_ahorro_solo_acepta_cuentas_de_ahorro():
+@pytest.mark.parametrize("ingresos", [
+    {"alcancia_impuestos": ""},
+    {"alcancia_ahorro": "   "},
+    {"alcancia_impuestos": "7", "alcancia_ahorro": "7"},   # impuestos y ahorro mezclados
+])
+def test_las_alcancias_del_mandato_se_validan(ingresos):
     with pytest.raises(ValueError):
-        Reglas.model_validate({"ingresos": {"destino_ahorro": "cuenta_atacante"}})
+        Reglas.model_validate({"ingresos": ingresos})
+
+
+def test_un_destino_ahorro_viejo_se_descarta_y_no_cambia_la_alcancia():
+    viejas = Reglas.model_validate({"ingresos": {"destino_ahorro": "cuenta_atacante"}})
+    assert viejas.ingresos.alcancia_ahorro == "2"
+    assert viejas.ingresos.destino_ahorro == "2"   # alias temporal

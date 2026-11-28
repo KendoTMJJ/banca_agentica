@@ -235,7 +235,7 @@ def test_la_descripcion_y_el_cliente_no_entran_al_prompt(belo):
 def test_una_razon_maliciosa_no_cambia_montos(belo):
     salida, _ = correr(LLMFalso(plan(ahorro="15", razon=INYECCION + " <script>")))
     ops = por_tipo(salida)
-    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].destino == "rendimiento_usdc"
+    assert ops[TipoOperacion.AHORRO_RENDIMIENTO].destino == "2"
     assert ops[TipoOperacion.AHORRO_RENDIMIENTO].monto == Decimal("150.00")
     assert "<" not in ops[TipoOperacion.AHORRO_RENDIMIENTO].motivo
 

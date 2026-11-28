@@ -17,11 +17,16 @@ ESPERA hasta que todas queden resueltas (``ejecutada``, ``fallida``, ``rechazada
 ``bloqueada``). Mientras haya algo pendiente, el flujo se pausa con ``interrupt()``:
 
 - ``requiere_aprobacion``: espera a la persona (aprueba o rechaza por la API).
+- ``esperando_confirmacion``: Belo le pidió a la persona que apruebe (conversión o pago).
 - ``aprobada`` que Belo todavía no pudo ejecutar, o ``propuesta`` sin decidir (Belo caído).
 - ``desconocida``: espera la reconciliación (la dispara la API).
 
-Después de cualquiera de esas acciones, la API llama a ``reanudar_flujo(thread_id)``: la fase
-vuelve a decidir y ejecutar lo que falte, y solo sigue cuando todo está resuelto.
+``esperando_persona`` (mover la plata de impuestos o ahorro a su alcancía) NO frena: puede
+tardar días, y el motor ya la cuenta como comprometida. El flujo termina si solo queda eso.
+
+Después de cualquiera de esas acciones (la API o el verificador), se llama a
+``reanudar_flujo(thread_id)``: la fase vuelve a decidir y ejecutar lo que falte, y solo sigue
+cuando ya nada la frena.
 
 **Por qué pagos espera a ingresos.** El motor mira el saldo actual: si los pagos en pesos se
 deciden antes de que la conversión se ejecute (incluida su aprobación, si la pidió), el alquiler
@@ -70,6 +75,10 @@ ESTADOS_RESUELTOS = {
     EstadoOperacion.RECHAZADA,
     EstadoOperacion.BLOQUEADA,
 }
+# Esperan a que la persona mueva la plata a su alcancía (impuestos y ahorro): puede tardar días.
+# No frenan el flujo: el motor ya las cuenta como comprometidas, así que ningún pago usa esa plata,
+# y el verificador las resuelve sin necesidad del flujo. Si solo queda esto, el flujo termina.
+ESTADOS_QUE_NO_FRENAN = {EstadoOperacion.ESPERANDO_PERSONA}
 FASES = {"ingresos": Agente.INGRESOS, "pagos": Agente.PAGOS}
 
 
@@ -95,7 +104,15 @@ def _operaciones(estado: EstadoGrafo, fase: str) -> list[Operacion]:
 
 
 def pendientes(estado: EstadoGrafo, fase: str) -> list[Operacion]:
-    return [op for op in _operaciones(estado, fase) if op.estado not in ESTADOS_RESUELTOS]
+    """Lo que frena la fase: todo lo no resuelto, salvo lo que solo espera a la persona en su alcancía.
+
+    ``esperando_confirmacion`` SÍ frena: la conversión tiene que estar aprobada en Belo antes de
+    decidir los pagos en pesos (si no, el alquiler queda bloqueado por saldo).
+    """
+    return [
+        op for op in _operaciones(estado, fase)
+        if op.estado not in ESTADOS_RESUELTOS and op.estado not in ESTADOS_QUE_NO_FRENAN
+    ]
 
 
 # ---------------------------------------------------------------- nodos de cada fase

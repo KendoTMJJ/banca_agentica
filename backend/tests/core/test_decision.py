@@ -49,7 +49,7 @@ ALQUILER = {"agente": "pagos", "tipo": "pago", "monto": Decimal(350000), "moneda
 
 def test_impuestos_de_un_ingreso_registrado_se_aprueban(crear_operacion):
     ingreso = registrar_ingreso("1000", "USD", "Estudio Norte")
-    op = crear_operacion(ingreso_id=ingreso.id)  # 200 USD a reserva_impuestos
+    op = crear_operacion(ingreso_id=ingreso.id)  # 200 USD a la alcancía de impuestos
     assert decidir_operacion(op.id, belo=BeloLectura()).estado == EstadoOperacion.APROBADA
 
 

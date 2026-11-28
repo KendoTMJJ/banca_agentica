@@ -44,7 +44,8 @@ def calcular_porcentaje(monto: Decimal, porcentaje: Decimal) -> Decimal:
     return (Decimal(monto) * Decimal(porcentaje) / Decimal(100)).quantize(DOS_DECIMALES, rounding=ROUND_HALF_UP)
 
 
-# Cuentas válidas como destino del ahorro.
+# OBSOLETO (alias temporal): el ahorro va a la alcancía del mandato (ReglasIngresos.alcancia_ahorro).
+# Se mantiene solo para que el código viejo siga importando; se quita cuando nadie lo use.
 CUENTAS_AHORRO = {"rendimiento_usdc"}
 
 
@@ -67,14 +68,12 @@ MONEDAS_DOLAR = {Moneda.USD, Moneda.USDC}
 MONEDAS_LOCALES = set(Moneda) - MONEDAS_DOLAR
 
 
-def cuenta_operativa(moneda: Moneda | str) -> str | None:
-    """Cuenta desde la que se opera en cada moneda: `cuenta_usd`, `cuenta_ars`, `cuenta_cop`…
+def cuenta_operativa(moneda: Moneda | str) -> str:
+    """Cuenta desde la que se opera en cada moneda: `cuenta_usd`, `cuenta_usdc`, `cuenta_ars`…
 
-    Convención única para agentes y simulador. USDC no tiene: es el ahorro (`rendimiento_usdc`),
-    una cuenta protegida que nunca es origen automático.
+    Convención única para agentes, simulador y MCP de Belo (en Belo, USDC es una cuenta más).
     """
-    moneda = Moneda(moneda)
-    return None if moneda == Moneda.USDC else f"cuenta_{moneda.value.lower()}"
+    return f"cuenta_{Moneda(moneda).value.lower()}"
 
 
 class Agente(StrEnum):
@@ -98,6 +97,9 @@ class EstadoOperacion(StrEnum):
     APROBADA = "aprobada"
     RECHAZADA = "rechazada"
     EJECUTANDO = "ejecutando"
+    # Belo ejecuta en dos pasos y la persona aprueba en Belo: mientras tanto, la operación espera.
+    ESPERANDO_CONFIRMACION = "esperando_confirmacion"  # se confirmó en Belo; falta que la persona apruebe allí
+    ESPERANDO_PERSONA = "esperando_persona"  # el MCP no mueve plata a alcancías: la persona la tiene que mover
     EJECUTADA = "ejecutada"
     FALLIDA = "fallida"
     DESCONOCIDA = "desconocida"
@@ -127,10 +129,15 @@ TRANSICIONES_VALIDAS: dict[EstadoOperacion, set[EstadoOperacion]] = {
     EstadoOperacion.REQUIERE_APROBACION: {EstadoOperacion.APROBADA, EstadoOperacion.RECHAZADA},
     EstadoOperacion.APROBADA: {EstadoOperacion.EJECUTANDO},
     EstadoOperacion.EJECUTANDO: {
+        EstadoOperacion.ESPERANDO_CONFIRMACION,  # Belo pidió la aprobación de la persona
+        EstadoOperacion.ESPERANDO_PERSONA,  # instrucción para mover dinero a una alcancía
         EstadoOperacion.EJECUTADA,
         EstadoOperacion.FALLIDA,
-        EstadoOperacion.DESCONOCIDA,
+        EstadoOperacion.DESCONOCIDA,  # Belo no respondió al confirmar
     },
+    # Las resuelve el verificador al leer Belo: completada → ejecutada; rechazada o vencida → fallida.
+    EstadoOperacion.ESPERANDO_CONFIRMACION: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
+    EstadoOperacion.ESPERANDO_PERSONA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
     EstadoOperacion.DESCONOCIDA: {EstadoOperacion.EJECUTADA, EstadoOperacion.FALLIDA},
 }
 
@@ -244,26 +251,43 @@ class ReglasIngresos(BaseModel):
     ahorro_minimo: Decimal = Field(default=Decimal(10), ge=0, le=100)
     ahorro_maximo: Decimal = Field(default=Decimal(25), ge=0, le=100)
     porcentaje_ahorro: Decimal = Field(default=Decimal(10), ge=0, le=100)
-    destino_ahorro: str = "rendimiento_usdc"
+    # Ids de las alcancías de Belo a las que van los impuestos y el ahorro (las elige la persona;
+    # las de la demo son las del simulador). La plata la mueve ella: el MCP no puede.
+    alcancia_impuestos: str = Field(default="1", min_length=1, max_length=64)
+    alcancia_ahorro: str = Field(default="2", min_length=1, max_length=64)
 
     @model_validator(mode="before")
     @classmethod
     def _formato_anterior(cls, datos):
         """Reglas guardadas antes de los rangos: el rango queda fijo en su porcentaje
-        (se conserva exactamente el comportamiento que la persona había aprobado)."""
-        if isinstance(datos, dict) and "porcentaje_ahorro" in datos \
-                and "ahorro_minimo" not in datos and "ahorro_maximo" not in datos:
+        (se conserva exactamente el comportamiento que la persona había aprobado).
+        Antes de las alcancías: ``destino_ahorro`` (rendimiento_usdc) ya no existe y se descarta."""
+        if not isinstance(datos, dict):
+            return datos
+        datos = {k: v for k, v in datos.items() if k != "destino_ahorro"}
+        if "porcentaje_ahorro" in datos and "ahorro_minimo" not in datos and "ahorro_maximo" not in datos:
             datos = {
                 **datos, "ahorro_minimo": datos["porcentaje_ahorro"], "ahorro_maximo": datos["porcentaje_ahorro"]}
         return datos
 
-    @field_validator("destino_ahorro")
+    @property
+    def destino_ahorro(self) -> str:
+        """OBSOLETO (alias temporal de ``alcancia_ahorro``) para el código que todavía lo lee."""
+        return self.alcancia_ahorro
+
+    @field_validator("alcancia_impuestos", "alcancia_ahorro")
     @classmethod
-    def _cuenta_de_ahorro(cls, valor: str) -> str:
-        if valor not in CUENTAS_AHORRO:
-            raise ValueError(
-                f"El ahorro solo puede ir a: {sorted(CUENTAS_AHORRO)}")
+    def _id_de_alcancia(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("Falta el id de la alcancía")
         return valor
+
+    @model_validator(mode="after")
+    def _alcancias_distintas(self):
+        if self.alcancia_impuestos == self.alcancia_ahorro:
+            raise ValueError("Los impuestos y el ahorro tienen que ir a alcancías distintas")
+        return self
 
     @model_validator(mode="after")
     def _rangos_coherentes(self):
@@ -276,6 +300,31 @@ class ReglasIngresos(BaseModel):
         return self
 
 
+class TipoDestino(StrEnum):
+    """A qué se puede transferir en Belo (los mismos que ``belo.cliente.TIPOS_DE_DESTINO``)."""
+
+    ALIAS = "ALIAS"
+    CBU = "CBU"
+    CVU = "CVU"
+    BELOTAG = "BELOTAG"
+    EMAIL = "EMAIL"
+
+
+class DestinoPago(BaseModel):
+    """A dónde se transfiere un gasto fijo en Belo. Lo elige la persona (desde sus contactos)."""
+
+    direccion: str = Field(min_length=1, max_length=100)
+    tipo: TipoDestino
+
+    @field_validator("direccion")
+    @classmethod
+    def _sin_espacios(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("La dirección del destino no puede estar vacía")
+        return valor
+
+
 class GastoFijo(BaseModel):
     """Un pago mensual que la persona autoriza al agente (CONTRATOS §9)."""
 
@@ -284,6 +333,8 @@ class GastoFijo(BaseModel):
     moneda: Moneda
     # 1 = lo primero si no alcanza (lo usa el planificador)
     prioridad: int = Field(default=3, ge=1, le=5)
+    # Sin destino, el agente de pagos no lo propone y el ejecutor no lo paga (avisan).
+    destino: DestinoPago | None = None
 
     @field_validator("monto")
     @classmethod
@@ -292,17 +343,22 @@ class GastoFijo(BaseModel):
 
 
 def _gastos_fijos_demo() -> list[GastoFijo]:
+    """Los de la demo, con destinos ficticios (datos 100% inventados)."""
+
+    def destino(direccion: str, tipo: TipoDestino) -> DestinoPago:
+        return DestinoPago(direccion=direccion, tipo=tipo)
+
     return [
-        GastoFijo(comercio="alquiler", monto=Decimal(
-            350000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="internet", monto=Decimal(
-            25000), moneda=Moneda.ARS, prioridad=1),
-        GastoFijo(comercio="streaming_plus", monto=Decimal(
-            "9.99"), moneda=Moneda.USD, prioridad=4),
-        GastoFijo(comercio="adobe", monto=Decimal(
-            "22.99"), moneda=Moneda.USD, prioridad=2),
-        GastoFijo(comercio="gimnasio", monto=Decimal(
-            30000), moneda=Moneda.ARS, prioridad=5),
+        GastoFijo(comercio="alquiler", monto=Decimal(350000), moneda=Moneda.ARS, prioridad=1,
+                  destino=destino("depto.palermo.alquiler", TipoDestino.ALIAS)),
+        GastoFijo(comercio="internet", monto=Decimal(25000), moneda=Moneda.ARS, prioridad=1,
+                  destino=destino("fibra.hogar.internet", TipoDestino.ALIAS)),
+        GastoFijo(comercio="streaming_plus", monto=Decimal("9.99"), moneda=Moneda.USD, prioridad=4,
+                  destino=destino("cobros@streamingplus.example", TipoDestino.EMAIL)),
+        GastoFijo(comercio="adobe", monto=Decimal("22.99"), moneda=Moneda.USD, prioridad=2,
+                  destino=destino("facturacion@adobe.example", TipoDestino.EMAIL)),
+        GastoFijo(comercio="gimnasio", monto=Decimal(30000), moneda=Moneda.ARS, prioridad=5,
+                  destino=destino("gimnasio.barrio.cuota", TipoDestino.ALIAS)),
     ]
 
 
