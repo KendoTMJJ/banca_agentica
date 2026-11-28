@@ -297,3 +297,53 @@ def test_el_mes_se_cuenta_en_hora_de_argentina():
     noviembre = datetime(2026, 11, 15, tzinfo=UTC)
     assert _mismo_mes(datetime(2026, 12, 1, 1, 0, tzinfo=UTC), noviembre)
     assert not _mismo_mes(datetime(2026, 12, 1, 4, 0, tzinfo=UTC), noviembre)
+
+
+# ---------------------------------------------------------------- montos estrictos (hallazgo 6)
+
+from backend.core.modelos import GastoFijo, MontoConMoneda, calcular_porcentaje
+
+
+@pytest.mark.parametrize("monto", ["0.004", "200.005", "0", "-1", "NaN", "Infinity"])
+def test_6_montos_invalidos_se_rechazan_en_vez_de_redondearse(monto):
+    with pytest.raises(ValueError):
+        Ingreso(monto=monto, moneda="USD", cliente="x")
+    with pytest.raises(ValueError):
+        op(monto=monto)
+
+
+@pytest.mark.parametrize("modelo", [
+    lambda m: GastoFijo(comercio="internet", monto=m, moneda="ARS"),
+    lambda m: MontoConMoneda(monto=m, moneda="USD"),
+])
+def test_6_tambien_en_gastos_fijos_y_limites(modelo):
+    with pytest.raises(ValueError):
+        modelo("10.001")
+
+
+def test_6_montos_validos_quedan_con_dos_decimales():
+    assert str(Ingreso(monto="1000", moneda="USD", cliente="x").monto) == "1000.00"
+    assert str(op(monto="9.9").monto) == "9.90"
+
+
+@pytest.mark.parametrize(("monto", "porcentaje", "esperado"), [
+    ("1000.00", "20", "200.00"),
+    ("1000.05", "15", "150.01"),   # 150,0075 → mitad hacia arriba
+    ("10.10", "12.5", "1.26"),     # 1,2625
+])
+def test_calcular_porcentaje_redondea_igual_para_motor_y_agente(monto, porcentaje, esperado):
+    assert str(calcular_porcentaje(Decimal(monto), Decimal(porcentaje))) == esperado
+
+
+def test_el_motor_usa_el_mismo_calculo_que_el_agente():
+    ingreso = Ingreso(monto="1000.05", moneda="USD", cliente="x")
+    reglas = Reglas.model_validate({"ingresos": {"porcentaje_ahorro": "15"}})
+    propuesta = op(agente="ingresos", tipo="ahorro_rendimiento", destino="rendimiento_usdc",
+                   monto=calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_ahorro))
+    d = decidir(propuesta, contexto=ContextoEvaluacion(cotizaciones=COTIZACIONES, ingreso=ingreso), reglas=reglas)
+    assert d.decision == TipoDecision.AUTO
+
+
+def test_destino_ahorro_solo_acepta_cuentas_de_ahorro():
+    with pytest.raises(ValueError):
+        Reglas.model_validate({"ingresos": {"destino_ahorro": "cuenta_atacante"}})

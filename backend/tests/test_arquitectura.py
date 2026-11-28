@@ -55,13 +55,44 @@ def importaciones_prohibidas(codigo: str) -> list[str]:
     return problemas
 
 
+# Escritura de Belo: solo el ejecutor la usa, y solo dentro de ejecutar_operacion().
+METODOS_ESCRITURA_BELO = {
+    "mover_entre_cuentas", "convertir_moneda", "enviar_pago", "mover_a_rendimiento",
+    "congelar_tarjeta", "descongelar_tarjeta",
+}
+# Disparadores de la demo: ningún agente los usa (son de la API).
+METODOS_SOLO_DEMO = {"simular_ingreso", "simular_cobro_tarjeta", "reiniciar_demo", "configurar_fallas"}
+ARCHIVOS_EJECUTORES = {"ejecutor.py"}
+
+
+def _nombre_llamado(nodo: ast.Call) -> str | None:
+    if isinstance(nodo.func, ast.Attribute):  # belo.enviar_pago(...)
+        return nodo.func.attr
+    if (isinstance(nodo.func, ast.Name) and nodo.func.id == "getattr" and len(nodo.args) >= 2
+            and isinstance(nodo.args[1], ast.Constant) and isinstance(nodo.args[1].value, str)):
+        return nodo.args[1].value  # getattr(belo, "enviar_pago")
+    return None
+
+
+def llamadas_prohibidas(codigo: str, es_ejecutor: bool = False) -> list[str]:
+    prohibidos = METODOS_SOLO_DEMO | (set() if es_ejecutor else METODOS_ESCRITURA_BELO)
+    problemas = []
+    for nodo in ast.walk(ast.parse(codigo)):
+        if isinstance(nodo, ast.Call) and (nombre := _nombre_llamado(nodo)) in prohibidos:
+            motivo = "es un disparador de la demo (API)" if nombre in METODOS_SOLO_DEMO else \
+                "escribir en Belo solo lo hace el ejecutor, vía ejecutar_operacion()"
+            problemas.append(f"línea {nodo.lineno}: {nombre}(): {motivo}")
+    return problemas
+
+
 def archivos_vigilados() -> list[Path]:
     return [p for carpeta in CARPETAS_VIGILADAS if carpeta.exists() for p in carpeta.rglob("*.py")]
 
 
 @pytest.mark.parametrize("archivo", archivos_vigilados(), ids=lambda p: str(p.relative_to(RAIZ)))
 def test_los_agentes_no_usan_atajos_del_nucleo(archivo):
-    problemas = importaciones_prohibidas(archivo.read_text(encoding="utf-8"))
+    codigo = archivo.read_text(encoding="utf-8")
+    problemas = importaciones_prohibidas(codigo) + llamadas_prohibidas(codigo, archivo.name in ARCHIVOS_EJECUTORES)
     assert problemas == [], f"{archivo.name} usa partes que no le corresponden:\n" + "\n".join(problemas)
 
 
@@ -91,3 +122,23 @@ def test_detecta_importaciones_prohibidas(codigo):
 ])
 def test_permite_el_camino_seguro(codigo):
     assert importaciones_prohibidas(codigo) == []
+
+
+@pytest.mark.parametrize("codigo", [
+    "obtener_belo().enviar_pago('x', '1', 'USD', 'c', 'k')",
+    "belo.convertir_moneda('USD', 'ARS', '10', 'k')",
+    "f = getattr(belo, 'mover_entre_cuentas')",
+    "belo.reiniciar_demo()",
+])
+def test_detecta_escrituras_de_belo_fuera_del_ejecutor(codigo):
+    assert llamadas_prohibidas(codigo) != []
+
+
+def test_el_ejecutor_si_puede_escribir_pero_no_disparar_la_demo():
+    assert llamadas_prohibidas("belo.enviar_pago('x', '1', 'USD', 'c', 'k')", es_ejecutor=True) == []
+    assert llamadas_prohibidas("belo.simular_ingreso('x', '1', 'USD')", es_ejecutor=True) != []
+
+
+def test_las_lecturas_de_belo_estan_permitidas():
+    codigo = "belo.obtener_saldos(); belo.obtener_cotizacion('USD', 'ARS'); belo.listar_suscripciones()"
+    assert llamadas_prohibidas(codigo) == []

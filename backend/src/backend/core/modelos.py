@@ -5,7 +5,7 @@ Cambiar este archivo es cambiar un contrato: avisar al equipo.
 """
 
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from uuid import uuid4
 
@@ -19,7 +19,33 @@ def ahora() -> datetime:
 
 
 def normalizar_monto(valor: Decimal) -> Decimal:
+    """Formato canónico de un monto YA válido (p. ej. "200" → 200.00). No sirve para validar."""
     return Decimal(valor).quantize(DOS_DECIMALES)
+
+
+def validar_monto(valor: Decimal) -> Decimal:
+    """Montos que ENTRAN al sistema: positivos y con máximo 2 decimales. Nunca se redondean
+    en silencio: "0.004" o "200.005" son un error, no 0.00 ni 200.00.
+    """
+    valor = Decimal(valor)
+    if not valor.is_finite():
+        raise ValueError("El monto debe ser un número")
+    if valor != valor.quantize(DOS_DECIMALES):
+        raise ValueError(f"El monto {valor} tiene más de 2 decimales")
+    if valor <= 0:
+        raise ValueError("El monto debe ser mayor que cero")
+    return valor.quantize(DOS_DECIMALES)
+
+
+def calcular_porcentaje(monto: Decimal, porcentaje: Decimal) -> Decimal:
+    """Única forma de calcular un porcentaje de dinero: la usan el motor Y los agentes,
+    así el agente propone exactamente lo que el motor espera (redondeo al centavo, mitad hacia arriba).
+    """
+    return (Decimal(monto) * Decimal(porcentaje) / Decimal(100)).quantize(DOS_DECIMALES, rounding=ROUND_HALF_UP)
+
+
+# Cuentas válidas como destino del ahorro.
+CUENTAS_AHORRO = {"rendimiento_usdc"}
 
 
 # ---------------------------------------------------------------- enumeraciones
@@ -147,8 +173,8 @@ class Operacion(BaseModel):
 
     @field_validator("monto")
     @classmethod
-    def _dos_decimales(cls, valor: Decimal) -> Decimal:
-        return normalizar_monto(valor)
+    def _monto_valido(cls, valor: Decimal) -> Decimal:
+        return validar_monto(valor)
 
     def model_post_init(self, _contexto) -> None:
         # La clave se genera UNA sola vez, al crear la propuesta.
@@ -182,11 +208,23 @@ class MontoConMoneda(BaseModel):
     monto: Decimal = Field(gt=0)
     moneda: Moneda
 
+    @field_validator("monto")
+    @classmethod
+    def _monto_valido(cls, valor: Decimal) -> Decimal:
+        return validar_monto(valor)
+
 
 class ReglasIngresos(BaseModel):
     porcentaje_impuestos: Decimal = Field(default=Decimal(20), ge=0, le=100)
     porcentaje_ahorro: Decimal = Field(default=Decimal(10), ge=0, le=100)
     destino_ahorro: str = "rendimiento_usdc"
+
+    @field_validator("destino_ahorro")
+    @classmethod
+    def _cuenta_de_ahorro(cls, valor: str) -> str:
+        if valor not in CUENTAS_AHORRO:
+            raise ValueError(f"El ahorro solo puede ir a: {sorted(CUENTAS_AHORRO)}")
+        return valor
 
     @model_validator(mode="after")
     def _no_mas_del_100(self):
@@ -204,8 +242,8 @@ class GastoFijo(BaseModel):
 
     @field_validator("monto")
     @classmethod
-    def _dos_decimales(cls, valor: Decimal) -> Decimal:
-        return normalizar_monto(valor)
+    def _monto_valido(cls, valor: Decimal) -> Decimal:
+        return validar_monto(valor)
 
 
 def _gastos_fijos_demo() -> list[GastoFijo]:
@@ -277,8 +315,8 @@ class Ingreso(BaseModel):
 
     @field_validator("monto")
     @classmethod
-    def _dos_decimales(cls, valor: Decimal) -> Decimal:
-        return normalizar_monto(valor)
+    def _monto_valido(cls, valor: Decimal) -> Decimal:
+        return validar_monto(valor)
 
 
 # ---------------------------------------------------------------- Belo, bitácora, idempotencia
