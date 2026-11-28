@@ -390,7 +390,8 @@ const PieDemo = () => {
   const revisar = () => hacer("revisar", async () => {
     const r = await demoService.verificar();
     if (!r.belo_respondio) return "belo no respondió. Lo vuelvo a revisar solo en unos segundos.";
-    return r.cerradas.length ? `Listo: ${r.cerradas.length} confirmada(s) en belo.` : "Todavía no veo cambios en belo.";
+    if (r.cerradas.length) return `Listo: ${r.cerradas.length === 1 ? "1 cosa quedó confirmada" : `${r.cerradas.length} cosas quedaron confirmadas`} en belo.`;
+    return r.pendientes === 0 ? "Todo al día: no queda nada esperando en belo." : "Todavía no veo cambios en belo.";
   });
 
   return (

@@ -70,7 +70,9 @@ const AprobacionesPage = () => {
         ? { tipo: "error", texto: "belo no respondió. Lo vuelvo a revisar solo en unos segundos." }
         : r.cerradas.length
           ? { tipo: "ok", texto: `Listo: ${r.cerradas.length === 1 ? "1 cosa quedó confirmada" : `${r.cerradas.length} cosas quedaron confirmadas`} en belo.` }
-          : { tipo: "ok", texto: `Todavía no veo cambios en belo. ${r.pendientes === 1 ? "Sigue 1 esperando" : `Siguen ${r.pendientes} esperando`}.` });
+          : r.pendientes === 0
+            ? { tipo: "ok", texto: "Todo al día: no queda nada esperando en belo." }
+            : { tipo: "ok", texto: `Todavía no veo cambios en belo. ${r.pendientes === 1 ? "Sigue 1 esperando" : `Siguen ${r.pendientes} esperando`}.` });
       recargarTodo();
     } catch (err) {
       setRevision({ tipo: "error", texto: getErrorMessage(err, "No se pudo revisar en belo.") });

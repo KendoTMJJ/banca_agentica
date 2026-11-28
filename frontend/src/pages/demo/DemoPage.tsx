@@ -68,7 +68,8 @@ const DemoPage = () => {
     const cerradas = r.cerradas.length;
     return cerradas
       ? `${cerradas} operación(es) confirmada(s) en Belo. El agente sigue solo.`
-      : `Todavía no veo cambios en Belo. ${r.pendientes} siguen esperando.`;
+      : r.pendientes === 0 ? "Todo al día: no queda nada esperando en belo."
+        : `Todavía no veo cambios en belo. ${r.pendientes === 1 ? "Sigue 1 esperando" : `Siguen ${r.pendientes} esperando`}.`;
   });
 
   const aprobarEnBelo = (op: Operacion, aprobar: boolean) => accion(op.id, async () => {
