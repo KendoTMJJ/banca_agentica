@@ -1,0 +1,273 @@
+/* ==== Reparto del ingreso ==== */
+.reparto {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.reparto__barra {
+  display: flex;
+  height: 14px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  gap: 2px;
+  background: var(--color-graphite);
+}
+
+.reparto__parte {
+  flex-basis: 0;
+  min-width: 4px;
+}
+
+/* Tres tonos del violeta para las partes apartadas; lo disponible en grafito */
+.reparto__parte--0 { background: var(--color-violet); }
+.reparto__parte--1 { background: #7a68b8; }
+.reparto__parte--2 { background: #c4b8ec; }
+.reparto__parte--resto { background: #2a2c31; }
+
+.reparto__leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-24);
+  font-size: var(--text-body-sm);
+}
+
+.reparto__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.reparto__muestra {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.reparto__nombre {
+  color: var(--muted);
+}
+
+/* ==== Decisión: la regla contra el monto ==== */
+.decision {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.decision__encabezado {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.decision__resultado {
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+}
+
+.decision__por-que {
+  color: var(--muted);
+  font-size: var(--text-body-sm);
+}
+
+.decision__medidor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+
+.decision__pista {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-graphite);
+}
+
+.decision__monto {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-mint);
+}
+
+.decision__monto--supera {
+  background: var(--color-amber);
+}
+
+/* La línea del mandato: el límite que fijó la persona */
+.decision__limite {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-violet);
+}
+
+.decision__cifras {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  font-size: var(--text-body-sm);
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.decision__cifras strong {
+  color: var(--foreground);
+  font-weight: var(--weight-medium);
+}
+
+.decision__cifra-limite strong {
+  color: var(--color-violet);
+}
+
+.decision__veces {
+  font-size: var(--text-body-sm);
+  color: var(--color-amber);
+}
+
+/* ==== Rango del ahorro ==== */
+.rango {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.rango__pista {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-graphite);
+}
+
+.rango__permitido {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-violet-soft);
+  border: 1px solid var(--color-violet);
+}
+
+.rango__elegido {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--color-mint);
+  border: 3px solid var(--color-carbon);
+}
+
+.rango__marcas {
+  position: relative;
+  height: 16px;
+  font-size: var(--text-caption);
+  color: var(--color-steel);
+}
+
+.rango__marcas span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.rango__texto {
+  font-size: var(--text-body-sm);
+  color: var(--muted);
+}
+
+.rango__texto strong {
+  color: var(--foreground);
+  font-weight: var(--weight-medium);
+}
+
+/* ==== Línea de tiempo ==== */
+.linea {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.linea__paso {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: var(--space-12);
+  align-items: baseline;
+  padding: 6px 0 6px var(--space-16);
+  border-left: 1px solid var(--color-graphite);
+  position: relative;
+  font-size: var(--text-body-sm);
+}
+
+.linea__paso::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 13px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-steel);
+}
+
+.linea__paso--persona::before { background: var(--color-amber); }
+.linea__paso--belo::before { background: var(--color-mint); }
+.linea__paso--motor::before { background: var(--color-violet); }
+
+.linea__quien {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  color: var(--color-steel);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.linea__texto {
+  color: var(--color-bone);
+}
+
+.linea__hora {
+  font-size: var(--text-caption);
+  color: var(--color-steel);
+}
+
+/* ==== Cambios por cuenta ==== */
+.cambios {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cambios__fila {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-body-sm);
+}
+
+.cambios__fila:last-child {
+  border-bottom: 0;
+}
+
+.cambios__cuenta {
+  color: var(--muted);
+}
+
+.cambios__monto--entra {
+  color: var(--color-mint);
+}
