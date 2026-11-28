@@ -487,3 +487,45 @@ def test_simular_fallas_en_la_demo(entorno):
     assert belo.falla == "timeout_despues"
     assert cliente.post("/demo/fallas", json={"modo": None}).json()["modo"] is None
     assert cliente.post("/demo/fallas", json={"modo": "explotar"}).status_code == 422
+
+
+# ---------------------------------------------------------------- explicaciones
+
+
+def test_explicacion_de_un_ingreso_y_de_una_operacion(entorno, crear_operacion, decidir):
+    cliente, _, _ = entorno
+    ingreso_id = cliente.post("/demo/ingreso", json={"cliente": "Estudio Norte", "monto": "1000.00"}).json()["ingreso_id"]
+    impuestos = crear_operacion(thread_id=f"ingreso_{ingreso_id}", ingreso_id=ingreso_id)
+    decidir(impuestos.id, "auto")
+    e = cliente.get(f"/explicaciones/ingreso/{ingreso_id}?ia=false").json()
+    assert e["titulo"] == "Llegaron 1.000 USD de Estudio Norte" and e["fuente_frases"] == "plantilla"
+    assert [v["tipo"] for v in e["visuales"]][:2] == ["reparto", "decision"]
+    assert e["visuales"][0]["partes"][0]["monto"] == "200.00"
+    o = cliente.get(f"/explicaciones/operacion/{impuestos.id}?ia=false").json()
+    assert o["titulo"] == "Impuestos: 200 USD" and impuestos.id in o["frases"]
+
+
+def test_explicaciones_de_algo_que_no_existe_dan_404(entorno):
+    cliente, _, _ = entorno
+    assert cliente.get("/explicaciones/ingreso/no-existe").status_code == 404
+    assert cliente.get("/explicaciones/operacion/no-existe").status_code == 404
+
+
+# ---------------------------------------------------------------- configuración
+
+
+@pytest.mark.parametrize(("valor", "esperado"), [
+    (None, ["http://localhost:5173"]),
+    ("http://localhost:3000, https://demo.ejemplo.com/", ["http://localhost:3000", "https://demo.ejemplo.com"]),
+    ("*", ["http://localhost:5173"]),                                   # nunca abierto a cualquier sitio
+    ("*,http://localhost:3000", ["http://localhost:3000"]),
+    ("javascript:alert(1)", ["http://localhost:5173"]),
+])
+def test_origenes_cors_desde_el_entorno(monkeypatch, valor, esperado):
+    from backend.app import origenes_cors
+
+    if valor is None:
+        monkeypatch.delenv("CORS_ORIGENES", raising=False)
+    else:
+        monkeypatch.setenv("CORS_ORIGENES", valor)
+    assert origenes_cors() == esperado
