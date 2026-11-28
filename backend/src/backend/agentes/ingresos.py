@@ -31,7 +31,11 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from backend.agentes.plan import DecisionPlan, PlanIngreso
 from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.bitacora import listar_eventos, registrar_evento
-from backend.core.decision import obtener_cotizaciones, respaldo_todas_las_monedas
+from backend.core.decision import (
+    cotizaciones_respaldo,
+    obtener_cotizaciones,
+    respaldo_todas_las_monedas,
+)
 from backend.core.modelos import (
     TIPOS_POR_INGRESO,
     Agente,
@@ -216,6 +220,11 @@ def proponer_operaciones_ingreso(
     # 1. Impuestos.
     porcentaje = reglas.ingresos.porcentaje_impuestos
     impuestos = calcular_porcentaje(base, porcentaje)
+    if impuestos == 0 and porcentaje > 0:
+        avisos.append(
+            f"El {_texto_porcentaje(porcentaje)}% de este ingreso de {base} USD redondea a 0.00: "
+            "no aparto impuestos; si llegan varios cobros así, conviene apartarlos a mano."
+        )
     if impuestos > 0:
         proponer(
             TipoOperacion.SEPARAR_IMPUESTOS,
@@ -318,22 +327,30 @@ def _calcular_tope(
     # El núcleo nunca lanza aquí: ante Belo caído o una respuesta rota devuelve fuente="invalida".
     # Se leen los campos por nombre para no depender del orden de la tupla.
     cotizacion = obtener_cotizaciones(belo, reglas.moneda_local)
-    tasa = cotizacion.cotizaciones.get(f"{Moneda.USD}-{reglas.moneda_local}")
+    par = f"{Moneda.USD}-{reglas.moneda_local}"
+    cotizaciones = cotizacion.cotizaciones
+    if not cotizacion.confiable:
+        # Como el motor (CONTRATOS §7): sin cotización confiable la conversión se propone igual,
+        # calculada con la de respaldo, y el motor pide aprobación (conversion.sin_cotizacion).
+        # Si no se propusiera, los pagos en moneda local quedaban sin fondos y se bloqueaban.
+        cotizaciones = cotizaciones_respaldo(reglas.moneda_local)
+    tasa = cotizaciones.get(par)
+    pedira = "propongo la conversión con la tasa de respaldo y pedirá tu aprobación"
     if cotizacion.fuente == "invalida":
-        avisos.append("Belo no respondió la cotización o la envió con un formato inválido.")
+        avisos.append(f"Belo no respondió la cotización o la envió con un formato inválido: {pedira}.")
     elif cotizacion.fuente != "api":
-        efecto = "permitida por configuración del equipo" if cotizacion.confiable else "no propongo conversión"
+        efecto = "permitida por configuración del equipo" if cotizacion.confiable else pedira
         avisos.append(f"Solo hay cotización de respaldo ({tasa} {reglas.moneda_local} por USD): {efecto}.")
     elif not cotizacion.confiable:
-        avisos.append(f"La cotización de Belo ({tasa}) está fuera del rango razonable: no propongo conversión.")
-    if not cotizacion.confiable:
+        avisos.append(f"La cotización de Belo está fuera del rango razonable: {pedira}.")
+    if tasa is None:
         return sin_tope
     try:
         contexto = contexto_desde_base(
-            reglas, cotizacion.cotizaciones, cotizacion_confiable=True,
+            reglas, cotizaciones, cotizacion_confiable=True,
             # Como el motor: lo comprometido en otra moneda (cambio de país en el mes) se suma con
             # un valor aproximado; sin esto el tope fallaba y no se proponía ninguna conversión.
-            cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizacion.cotizaciones},
+            cotizaciones_para_totales={**respaldo_todas_las_monedas(), **cotizaciones},
         )
     except ValueError:
         avisos.append("Falta una cotización para calcular lo ya comprometido del mes.")

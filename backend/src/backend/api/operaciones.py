@@ -5,7 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.api.dependencias import BeloDep, Flujo, FlujoDep, log
+from backend.api.dependencias import (
+    BeloDep,
+    Flujo,
+    FlujoDep,
+    es_flujo_no_encontrado,
+    log,
+)
 from backend.core.bitacora import registrar_evento
 from backend.core.decision import aprobar_operacion, rechazar_operacion
 from backend.core.modelos import EstadoOperacion, Operacion, TransicionInvalida
@@ -29,11 +35,6 @@ def listar(estado: EstadoOperacion | None = None, limite: Annotated[int, Query(g
 @router.get("/{op_id}", response_model=Operacion)
 def ver(op_id: str):
     return obtener_operacion(op_id)
-
-
-def _es_flujo_no_encontrado(error: Exception) -> bool:
-    # Por nombre: FlujoNoEncontrado vive en agentes/grafo.py, que la API no importa directamente.
-    return type(error).__name__ == "FlujoNoEncontrado"
 
 
 def _reanudar(flujo: Flujo, operacion: Operacion) -> None:
@@ -78,7 +79,7 @@ def reanudar(op_id: str, flujo: FlujoDep):
     try:
         flujo.reanudar(operacion.thread_id)
     except Exception as error:
-        if _es_flujo_no_encontrado(error):
+        if es_flujo_no_encontrado(error):
             raise HTTPException(status_code=404, detail=f"No existe el flujo {operacion.thread_id}") from error
         log.exception("No se pudo reanudar el flujo %s", operacion.thread_id)
         raise HTTPException(status_code=502, detail="El flujo de agentes no pudo reanudarse; revisa la bitácora") from error

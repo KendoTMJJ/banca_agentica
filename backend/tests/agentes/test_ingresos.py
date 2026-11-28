@@ -303,21 +303,34 @@ def test_usa_la_cotizacion_de_belo(belo):
 
 
 @pytest.mark.parametrize("tasa", ["5", "abc", "NaN", None])
-def test_cotizacion_rara_o_rota_no_rompe_el_nodo_ni_convierte(belo, tasa):
+def test_cotizacion_rara_o_rota_propone_la_conversion_con_respaldo_y_el_motor_pregunta(belo, monkeypatch, tasa):
+    monkeypatch.delenv("PERMITIR_COTIZACION_RESPALDO", raising=False)
     belo(BeloFalso(tasa=tasa))
     salida = correr(registrar())
-    assert tipos(salida) == [TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO]
-    assert any("cotización" in e for e in salida["errores"])
+    assert TipoOperacion.CONVERSION in tipos(salida)
+    assert any("cotización" in e and "aprobación" in e for e in salida["errores"])
+    conversion = next(o for o in map(obtener_operacion, salida["ids_operaciones"]) if o.tipo == TipoOperacion.CONVERSION)
+    assert decidir_operacion(conversion.id, BeloFalso(tasa=tasa)).estado == EstadoOperacion.REQUIERE_APROBACION
 
 
-def test_con_solo_la_cotizacion_de_respaldo_no_convierte_y_avisa(belo, monkeypatch):
+def test_con_solo_la_cotizacion_de_respaldo_propone_la_conversion_que_pide_aprobacion(belo, monkeypatch):
     monkeypatch.delenv("PERMITIR_COTIZACION_RESPALDO", raising=False)
     belo(BeloSinCotizacion())
     salida = correr(registrar())
-    assert TipoOperacion.CONVERSION not in tipos(salida)
-    assert any("respaldo" in e for e in salida["errores"])
+    assert montos(salida)[2] == Decimal("282.61")      # calculada con la tasa de respaldo
+    assert any("respaldo" in e and "aprobación" in e for e in salida["errores"])
     eventos = listar_eventos(operacion_id=salida["ids_operaciones"][0])
     assert any(e.tipo == "aviso" and "respaldo" in e.mensaje for e in eventos)
+    conversion = obtener_operacion(salida["ids_operaciones"][2])
+    decidida = decidir_operacion(conversion.id, BeloSinCotizacion())
+    assert decidida.estado == EstadoOperacion.REQUIERE_APROBACION
+    assert decidida.regla_aplicada == "conversion.sin_cotizacion"
+
+
+def test_un_ingreso_tan_chico_que_los_impuestos_redondean_a_cero_avisa(belo):
+    salida = correr(registrar("0.01"))
+    assert TipoOperacion.SEPARAR_IMPUESTOS not in tipos(salida)
+    assert any("redondea a 0.00" in e and "impuestos" in e for e in salida["errores"])
 
 
 def test_el_respaldo_permitido_por_el_equipo_convierte_pero_avisa(belo, monkeypatch):
@@ -336,7 +349,10 @@ def test_una_cotizacion_sin_fuente_no_se_trata_como_real(belo, monkeypatch):
             return {"de": de, "a": a, "tasa": "1150.00"}
 
     belo(BeloSinFuente())
-    assert TipoOperacion.CONVERSION not in tipos(correr(registrar()))
+    salida = correr(registrar())
+    conversion = next(o for o in map(obtener_operacion, salida["ids_operaciones"]) if o.tipo == TipoOperacion.CONVERSION)
+    # Se propone, pero sin fuente "api" el motor nunca la deja salir sola.
+    assert decidir_operacion(conversion.id, BeloSinFuente()).estado == EstadoOperacion.REQUIERE_APROBACION
 
 
 def test_con_belo_caido_propone_solo_los_apartados_y_lo_deja_en_la_bitacora(belo):
