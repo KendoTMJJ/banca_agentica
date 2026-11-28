@@ -5,6 +5,7 @@ import { useConsulta } from "../../hooks/useConsulta";
 import { cuentaService } from "../../services/cuenta.service";
 import { flujosService } from "../../services/flujos.service";
 import { operacionesService } from "../../services/operaciones.service";
+import { formatearMonto } from "../../utils/formato";
 import Marca from "./Marca";
 
 /* Íconos de la barra inferior en el celular (las maquetas no muestran el menú a 390px) */
@@ -19,10 +20,10 @@ const ENLACES = [
   { a: "/", texto: "Resumen", icono: <Icono><path d='M3 12h4l3-8 4 16 3-8h4' /></Icono> },
   { a: "/aprobaciones", texto: "Aprobaciones", icono: <Icono><path d='M4 13l3-8h10l3 8v6H4z' /><path d='M4 13h5l1 2h4l1-2h5' /></Icono> },
   { a: "/actividad", texto: "Actividad", icono: <Icono><path d='M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01' /></Icono> },
-  { a: "/mandato", texto: "Tus reglas", icono: <Icono><path d='M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z' /><path d='M9 12l2 2 4-4' /></Icono> },
+  { a: "/mandato", texto: "Tu mandato", icono: <Icono><path d='M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z' /><path d='M9 12l2 2 4-4' /></Icono> },
 ];
 
-type Conexion = { texto: string; clase: string };
+type Conexion = { texto: string; clase: string; tasa?: string };
 
 const Navbar = () => {
   // Lo que necesita a la persona: aprobar, confirmar en belo o mover a la alcancía.
@@ -30,16 +31,20 @@ const Navbar = () => {
   const cotizacion = useConsulta(cuentaService.cotizacion, 60000);
   // La propuesta de reparto del sobrante también espera a la persona.
   const repartos = useConsulta(flujosService.repartosPendientes, 10000);
+  const salud = useConsulta(cuentaService.salud, 30000);
   const cuantas = (operaciones.datos ?? []).filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length
     + (repartos.datos?.length ?? 0);
 
-  // La cotización llega de belo en vivo (fuente "api") o de un respaldo cuando belo no responde.
+  // "belo real" o "Simulador de belo" (GET /salud) y la tasa del día; si la cotización es de
+  // respaldo, belo no está respondiendo.
   const c = cotizacion.datos;
+  const modo = salud.datos?.belo_modo === "mcp" ? "belo real" : salud.datos?.belo_modo === "simulado" ? "Simulador de belo" : "belo";
   const conexion: Conexion =
-    cotizacion.error ? { texto: "Sin conexión con el servidor", clase: "conexion--espera" }
+    cotizacion.error && salud.error ? { texto: "Sin conexión con el servidor", clase: "conexion--espera" }
     : !c ? { texto: "Conectando con belo…", clase: "conexion--neutra" }
-    : c.fuente === "api" && c.confiable ? { texto: "Conectado a belo", clase: "conexion--ok" }
-    : { texto: "belo no responde", clase: "conexion--espera" };
+    : c.fuente === "api" && c.confiable
+      ? { texto: modo, tasa: `· 1 USD = ${formatearMonto(c.tasa, c.moneda_local)}`, clase: "conexion--ok" }
+      : { texto: "belo no responde", clase: "conexion--espera" };
 
   return (
     <div className='navbar'>
@@ -64,7 +69,10 @@ const Navbar = () => {
           ))}
         </nav>
 
-        <span className={`conexion ${conexion.clase}`} role='status'>{conexion.texto}</span>
+        <span className={`conexion ${conexion.clase}`} role='status'>
+          {conexion.texto}
+          {conexion.tasa && <span className='conexion__tasa cifra'>{conexion.tasa}</span>}
+        </span>
       </header>
     </div>
   );

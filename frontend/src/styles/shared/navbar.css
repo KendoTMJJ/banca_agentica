@@ -108,6 +108,11 @@
 }
 
 .conexion--ok::before { background: var(--hecho); }
+
+/* Entre el modo y la tasa, un espacio y no el gap de 8px del flex */
+.conexion__tasa {
+  margin-left: -4px;
+}
 .conexion--espera::before { background: var(--espera); }
 
 /* ==== Celular: la píldora queda arriba con logo y conexión; los enlaces bajan al pulgar ==== */
@@ -128,6 +133,10 @@
     padding: var(--space-8) var(--space-12);
     font-size: 13px;
     min-width: 0;
+  }
+
+  .conexion__tasa {
+    display: none;
   }
 
   .navbar__enlaces {

@@ -1,16 +1,21 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import VisualRepartoBar from "../../components/explicacion/VisualRepartoBar";
 import { describirCuenta, ESPERAN_A_LA_PERSONA, ESTADOS, TIPOS } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
-import type { Cotizacion } from "../../interfaces/cuenta/cuenta.interface";
+import type { Alcancia, Cotizacion } from "../../interfaces/cuenta/cuenta.interface";
 import type { Explicacion, VisualReparto } from "../../interfaces/explicacion/explicacion.interface";
+import type { PropuestaReparto } from "../../interfaces/flujo/flujo.interface";
 import type { EstadoOperacion, Operacion, TipoOperacion } from "../../interfaces/operacion/operacion.interface";
 import { cuentaService } from "../../services/cuenta.service";
+import { demoService } from "../../services/demo.service";
 import { explicacionesService } from "../../services/explicaciones.service";
+import { flujosService } from "../../services/flujos.service";
 import { operacionesService } from "../../services/operaciones.service";
+import { reglasService } from "../../services/reglas.service";
 import { agruparPorIngreso, type GrupoIngreso } from "../../utils/agrupar";
-import { equivalenteEnUsd, formatearHora, formatearMonto, formatearMontoCorto, nombreDestino } from "../../utils/formato";
+import { equivalenteEnUsd, formatearHora, formatearMonto, formatearMontoCorto, formatearPorcentaje, nombreDestino } from "../../utils/formato";
+import { getErrorMessage } from "../../utils/getErrorMessage";
 import { cotizacionDeBelo, venceEn } from "../../utils/resultado";
 
 const Sonrisa = () => (
@@ -54,6 +59,27 @@ function estadoParte(estado: EstadoOperacion, op: Operacion | undefined): string
   return vence ? `${texto}, ${vence}` : texto;
 }
 
+/** Los pagos que el reparto no muestra como partes: van a cajas propias (no bloqueados ni rechazados). */
+function pagosDelCobro(grupo: GrupoIngreso): Operacion[] {
+  return grupo.operaciones.filter((o) => o.tipo === "pago" && !["bloqueada", "rechazada", "fallida"].includes(o.estado));
+}
+
+/** "Adobe y Streaming Plus". */
+function nombresDePagos(pagos: Operacion[]): string {
+  const nombres = pagos.map((o) => {
+    const n = nombreDestino(o.destino);
+    return n.charAt(0).toLocaleUpperCase("es") + n.slice(1);
+  });
+  return nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : nombres[0] ?? "";
+}
+
+/** "5.00%" → "5%". */
+function tasaAnual(valor: string | null | undefined): string | null {
+  if (!valor) return null;
+  const numero = Number(valor.replace("%", "").trim());
+  return Number.isFinite(numero) ? formatearPorcentaje(numero) : valor;
+}
+
 // ─── Panel de marca: el último cobro con su reparto ──────────────────────────────────────────
 
 interface PropsCobro {
@@ -61,10 +87,15 @@ interface PropsCobro {
   esperan: number;
   datos: Explicacion | null;
   error: string | null;
+  propuesta: PropuestaReparto | null;
+  porcentajeImpuestos: string | null;
 }
 
-const PanelCobro = ({ grupo, esperan, datos, error }: PropsCobro) => {
+const PanelCobro = ({ grupo, esperan, datos, error, propuesta, porcentajeImpuestos }: PropsCobro) => {
   const reparto = datos?.visuales.find((v): v is VisualReparto => v.tipo === "reparto");
+  const pagos = pagosDelCobro(grupo);
+  const pagosHechos = pagos.every((o) => o.estado === "ejecutada");
+  const estadoPagos = pagos.find((o) => o.estado !== "ejecutada");
   return (
       <section className='panel-marca' aria-labelledby='titulo-cobro'>
         <div className='panel-marca__cuerpo'>
@@ -79,14 +110,26 @@ const PanelCobro = ({ grupo, esperan, datos, error }: PropsCobro) => {
             {datos && <p className='cobro__bajada'>{datos.resumen}</p>}
             {error && !datos && <p className='cobro__bajada'>{error}</p>}
             <div className='acciones acciones--apiladas cobro__acciones'>
-              <Link to='/actividad' className='boton boton--primario'>Ver cada movimiento</Link>
-              {esperan > 0 && <Link to='/aprobaciones' className='boton boton--negro'>Revisar lo pendiente</Link>}
+              {propuesta ? (
+                <>
+                  <Link to='/aprobaciones' className='boton boton--primario'>Decidir qué hago con lo que sobró</Link>
+                  <Link to='/actividad' className='boton boton--negro'>Ver cada movimiento</Link>
+                </>
+              ) : (
+                <>
+                  <Link to='/actividad' className='boton boton--primario'>Ver cada movimiento</Link>
+                  {esperan > 0 && <Link to='/aprobaciones' className='boton boton--negro'>Revisar lo pendiente</Link>}
+                </>
+              )}
             </div>
           </div>
-          {reparto && <VisualRepartoBar visual={reparto} />}
+          {reparto && (
+            <VisualRepartoBar visual={reparto} pagos={pagos} porcentajeImpuestos={porcentajeImpuestos}
+                              sobrante={propuesta ? { monto: propuesta.sobrante, moneda: propuesta.moneda } : null} />
+          )}
         </div>
 
-        {reparto && reparto.partes.length > 0 && (
+        {reparto && (reparto.partes.length > 0 || pagos.length > 0 || propuesta) && (
           <ul className='franja' aria-label='Cómo quedó cada parte'>
             {reparto.partes.map((p) => {
               const info = ESTADOS[p.estado as EstadoOperacion];
@@ -98,6 +141,21 @@ const PanelCobro = ({ grupo, esperan, datos, error }: PropsCobro) => {
                 </li>
               );
             })}
+            {pagos.length > 0 && (
+              <li className='franja__dato'>
+                <strong className='franja__titulo'>{nombresDePagos(pagos)}</strong>
+                {/* Sin el total de los pagos: el front no suma montos. */}
+                <em className={`franja__estado tono--${pagosHechos ? "hecho" : ESTADOS[estadoPagos?.estado ?? "propuesta"].tono}`}>
+                  {pagosHechos ? (pagos.length === 1 ? "Pagado" : "Pagados") : estadoParte(estadoPagos!.estado, estadoPagos)}
+                </em>
+              </li>
+            )}
+            {propuesta && (
+              <li className='franja__dato'>
+                <strong className='franja__titulo'>{formatearMontoCorto(propuesta.sobrante, propuesta.moneda)} sobraron</strong>
+                <em className='franja__estado tono--espera'>Espera tu decisión</em>
+              </li>
+            )}
           </ul>
         )}
       </section>
@@ -136,6 +194,29 @@ function quienNecesitaTuOk(op: Operacion): string {
   return comercio.charAt(0).toLocaleUpperCase("es") + comercio.slice(1);
 }
 
+const PanelPropuesta = ({ propuesta, cuantas, alcancias }: { propuesta: PropuestaReparto; cuantas: number; alcancias: Alcancia[] }) => {
+  const alcancia = alcancias.find((a) => a.id === propuesta.alcancia);
+  const rinde = tasaAnual(propuesta.rendimiento_alcancia ?? alcancia?.rendimiento);
+  return (
+    <section className='panel pendiente-resumen' aria-live='polite' aria-labelledby='titulo-pendiente'>
+      <div className='pendiente-resumen__texto'>
+        <span className='etiqueta etiqueta--espera'>{cuantas === 1 ? "1 cosa espera por ti" : `${cuantas} cosas esperan por ti`}</span>
+        <h2 id='titulo-pendiente' className='titulo-panel'>
+          Te sobraron {formatearMonto(propuesta.sobrante, propuesta.moneda)}. ¿Guardo {formatearMonto(propuesta.ahorro, propuesta.moneda)}?
+        </h2>
+        <p className='pendiente-resumen__detalle'>
+          El agente propone llevar el {formatearPorcentaje(propuesta.porcentaje_ahorro)} a tu alcancía {alcancia?.nombre ?? "de ahorro"}
+          {rinde ? `, que rinde ${rinde} anual` : ""}. {propuesta.razon}
+        </p>
+      </div>
+      <div className='acciones'>
+        <Link to='/aprobaciones' className='boton boton--primario'>Revisar la propuesta</Link>
+        {cuantas > 1 && <Link to='/aprobaciones' className='boton boton--contorno'>Ver las {cuantas}</Link>}
+      </div>
+    </section>
+  );
+};
+
 const PanelPendiente = ({ op, cuantas, cotizacion }: { op: Operacion; cuantas: number; cotizacion: Cotizacion | null }) => {
   const etiqueta = ETIQUETA_ESPERA[op.estado] ?? { texto: "Espera tu OK", clase: "etiqueta--espera" };
   const usd = cotizacion && op.moneda === cotizacion.moneda_local ? equivalenteEnUsd(op.monto, cotizacion.tasa) : null;
@@ -172,22 +253,20 @@ function metaDecision(op: Operacion): string {
   return `${TIPOS[op.tipo]} · ${formatearMonto(op.monto, op.moneda)} · ${formatearHora(op.creado_en)}`;
 }
 
-const PanelPorQue = ({ op, frase, otras }: { op: Operacion; frase?: string; otras: number }) => (
+const PanelPorQue = ({ op, frase }: { op: Operacion; frase?: string }) => (
   <section className='panel porque' aria-labelledby='titulo-porque'>
     <span id='titulo-porque' className='etiqueta'>Por qué lo hizo</span>
     <p className='porque__cita'>“{frase ?? op.motivo}”</p>
     <p className='porque__meta cifra'>{metaDecision(op)}</p>
-    <Link to='/actividad' className='enlace'>
-      {otras > 0 ? `Ver las otras ${otras} ${otras === 1 ? "decisión" : "decisiones"}` : "Ver la actividad"}
-    </Link>
+    <Link to='/actividad' className='boton boton--contorno porque__preguntar'>Pregúntale algo a tu agente</Link>
   </section>
 );
 
-const PanelSaldos = () => {
+const PanelSaldos = ({ alcancias }: { alcancias: Alcancia[] }) => {
   const saldos = useConsulta(cuentaService.saldos, 10000, "No se pudieron leer tus saldos en belo.");
   return (
     <section className='panel saldos' aria-labelledby='titulo-saldos'>
-      <span id='titulo-saldos' className='etiqueta'>Tus saldos</span>
+      <span id='titulo-saldos' className='etiqueta'>Tus saldos en belo</span>
       {saldos.error && <p className='aviso aviso--error'>{saldos.error}</p>}
       {saldos.cargando && !saldos.datos && <p className='cargando'>Leyendo tus saldos…</p>}
       {saldos.datos && saldos.datos.length === 0 && <p className='saldos__vacio'>Tu cuenta todavía no tiene saldo.</p>}
@@ -198,6 +277,15 @@ const PanelSaldos = () => {
             <dd className='saldos__monto cifra'>{formatearMonto(s.disponible, s.moneda)}</dd>
           </div>
         ))}
+        {alcancias.map((a) => {
+          const rinde = tasaAnual(a.rendimiento);
+          return (
+            <div key={a.id} className='saldos__fila'>
+              <dt className='saldos__cuenta'>Alcancía {a.nombre ?? a.id}{rinde ? ` · rinde ${rinde} anual` : ""}</dt>
+              <dd className='saldos__monto cifra'>{a.saldo != null && a.moneda ? formatearMonto(a.saldo, a.moneda) : "—"}</dd>
+            </div>
+          );
+        })}
       </dl>
     </section>
   );
@@ -209,32 +297,46 @@ interface PropsCuerpo {
   grupo: GrupoIngreso | undefined;
   pendientes: Operacion[];
   cotizacion: Cotizacion | null;
+  alcancias: Alcancia[];
+  porcentajeImpuestos: string | null;
 }
 
 /** Se monta de nuevo con cada cobro (key = ingresoId): la explicación se pide una sola vez. */
-const CuerpoResumen = ({ grupo, pendientes, cotizacion }: PropsCuerpo) => {
+const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImpuestos }: PropsCuerpo) => {
   const ingresoId = grupo?.ingresoId;
   const pedir = useCallback(
     () => (ingresoId ? explicacionesService.deIngreso(ingresoId) : Promise.resolve(null)),
     [ingresoId],
   );
   const explicacion = useConsulta(pedir, 10000, "No se pudo cargar la explicación del cobro.");
+  // La propuesta de reparto del sobrante de este cobro, si el flujo la está esperando.
+  const pedirFlujo = useCallback(
+    () => (ingresoId ? flujosService.ver(`ingreso_${ingresoId}`).catch(() => null) : Promise.resolve(null)),
+    [ingresoId],
+  );
+  const flujo = useConsulta(pedirFlujo, 5000);
+  const propuesta = flujo.datos?.fase === "reparto" ? flujo.datos.reparto : null;
+  const cuantas = pendientes.length + (propuesta ? 1 : 0);
   const destacada = grupo && [...grupo.operaciones].sort((a, b) =>
     PREFERIDAS.indexOf(a.tipo) - PREFERIDAS.indexOf(b.tipo))[0];
 
   return (
     <>
       {grupo
-        ? <PanelCobro grupo={grupo} esperan={pendientes.length} datos={explicacion.datos} error={explicacion.error} />
+        ? <PanelCobro grupo={grupo} esperan={cuantas} datos={explicacion.datos} error={explicacion.error}
+                      propuesta={propuesta} porcentajeImpuestos={porcentajeImpuestos} />
         : <PanelSinCobros />}
 
-      {pendientes[0] && <PanelPendiente op={pendientes[0]} cuantas={pendientes.length} cotizacion={cotizacion} />}
+      {/* Lo que sobró va primero: es la decisión más importante del cobro */}
+      {propuesta
+        ? <PanelPropuesta propuesta={propuesta} cuantas={cuantas} alcancias={alcancias} />
+        : pendientes[0] && <PanelPendiente op={pendientes[0]} cuantas={pendientes.length} cotizacion={cotizacion} />}
 
       <div className='resumen__rejilla'>
         {grupo && destacada && (
-          <PanelPorQue op={destacada} frase={explicacion.datos?.frases[destacada.id]} otras={grupo.operaciones.length - 1} />
+          <PanelPorQue op={destacada} frase={explicacion.datos?.frases[destacada.id]} />
         )}
-        <PanelSaldos />
+        <PanelSaldos alcancias={alcancias} />
       </div>
     </>
   );
@@ -242,9 +344,70 @@ const CuerpoResumen = ({ grupo, pendientes, cotizacion }: PropsCuerpo) => {
 
 // ─── Página ──────────────────────────────────────────────────────────────────────────────────
 
+/** Pie de demo: con belo real, buscar depósitos y revisar; con el simulador, los controles de /demo. */
+const PieDemo = () => {
+  const salud = useConsulta(cuentaService.salud, 30000);
+  const [ocupado, setOcupado] = useState<"buscar" | "revisar" | null>(null);
+  const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const real = salud.datos?.belo_modo === "mcp";
+
+  const hacer = async (clave: "buscar" | "revisar", accion: () => Promise<string>) => {
+    setOcupado(clave);
+    setMensaje(null);
+    try {
+      setMensaje({ tipo: "ok", texto: await accion() });
+    } catch (err) {
+      setMensaje({ tipo: "error", texto: getErrorMessage(err, "No se pudo completar la acción.") });
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const buscar = () => hacer("buscar", async () => {
+    const r = await demoService.revisarIngresos();
+    return r.nuevos.length ? `${r.nuevos.length === 1 ? "1 depósito nuevo" : `${r.nuevos.length} depósitos nuevos`}: el agente ya lo está repartiendo.`
+      : "No hay depósitos nuevos en belo.";
+  });
+  const revisar = () => hacer("revisar", async () => {
+    const r = await demoService.verificar();
+    if (!r.belo_respondio) return "belo no respondió. Lo vuelvo a revisar solo en unos segundos.";
+    return r.cerradas.length ? `Listo: ${r.cerradas.length} confirmada(s) en belo.` : "Todavía no veo cambios en belo.";
+  });
+
+  return (
+    <footer className='demo-pie'>
+      <span className='demo-pie__texto'>Modo demo: simula lo que harías en belo</span>
+      <div className='acciones'>
+        {real ? (
+          <>
+            <button type='button' className='boton boton--primario boton--chico' disabled={ocupado !== null} onClick={() => void buscar()}>
+              {ocupado === "buscar" ? "Buscando…" : "Buscar depósitos nuevos"}
+            </button>
+            <button type='button' className='boton boton--contorno boton--chico' disabled={ocupado !== null} onClick={() => void revisar()}>
+              {ocupado === "revisar" ? "Revisando…" : "Revisar en belo ahora"}
+            </button>
+          </>
+        ) : (
+          <>
+            <Link to='/demo' className='boton boton--primario boton--chico'>Simular un cobro</Link>
+            <Link to='/demo' className='boton boton--contorno boton--chico'>Aprobar en belo</Link>
+            <Link to='/demo' className='boton boton--contorno boton--chico'>Mover a la alcancía</Link>
+          </>
+        )}
+        <Link to='/demo' className='boton boton--contorno boton--chico'>Abrir zona de demo</Link>
+      </div>
+      {mensaje && (
+        <p className={`demo-pie__mensaje ${mensaje.tipo === "ok" ? "tono--hecho" : "tono--alerta"}`} role='status'>{mensaje.texto}</p>
+      )}
+    </footer>
+  );
+};
+
 const ResumenPage = () => {
   const cotizacion = useConsulta(cuentaService.cotizacion, 60000);
   const operaciones = useConsulta(() => operacionesService.listar(undefined, 200), 5000);
+  const alcancias = useConsulta(cuentaService.alcancias, 30000);
+  const reglas = useConsulta(reglasService.obtener);
 
   const ops = operaciones.datos ?? [];
   // Lo más urgente primero: aprobar, después confirmar en belo, después mover a la alcancía.
@@ -259,17 +422,11 @@ const ResumenPage = () => {
       {operaciones.cargando && !operaciones.datos && <div className='panel-marca esqueleto esqueleto--alto' aria-label='Cargando tu resumen…' />}
 
       {operaciones.datos && (
-        <CuerpoResumen key={ultimo?.ingresoId ?? "sin-cobros"} grupo={ultimo} pendientes={pendientes} cotizacion={cotizacion.datos} />
+        <CuerpoResumen key={ultimo?.ingresoId ?? "sin-cobros"} grupo={ultimo} pendientes={pendientes} cotizacion={cotizacion.datos}
+                       alcancias={alcancias.datos ?? []} porcentajeImpuestos={reglas.datos?.ingresos.porcentaje_impuestos ?? null} />
       )}
 
-      <footer className='demo-pie'>
-        <span className='demo-pie__texto'>Modo demo</span>
-        <div className='acciones'>
-          <Link to='/demo' className='boton boton--primario boton--chico'>Simular un cobro</Link>
-          <Link to='/demo' className='boton boton--contorno boton--chico'>Aprobar en belo</Link>
-          <Link to='/demo' className='boton boton--contorno boton--chico'>Mover a la alcancía</Link>
-        </div>
-      </footer>
+      <PieDemo />
     </div>
   );
 };

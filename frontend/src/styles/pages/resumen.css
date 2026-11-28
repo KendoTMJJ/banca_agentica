@@ -62,6 +62,7 @@
 }
 
 .neon__caja--espera { stroke: var(--espera); }
+.neon__caja--blanco { stroke: var(--text); }
 .neon__caja--hecho { stroke: var(--hecho); }
 .neon__caja--pesos { stroke: var(--text); }
 .neon__caja--pago { stroke: var(--belo-light); }
@@ -69,11 +70,12 @@
 .neon__caja--resto { stroke: var(--faint); }
 
 .neon__rotulo {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
 }
 
 .neon__rotulo--espera { fill: var(--espera); }
+.neon__rotulo--blanco { fill: var(--belo-soft); }
 .neon__rotulo--hecho { fill: var(--hecho); }
 .neon__rotulo--pesos { fill: var(--belo-soft); }
 .neon__rotulo--pago { fill: var(--belo-soft); }
@@ -126,6 +128,11 @@
   font-weight: var(--weight-semibold);
   letter-spacing: -0.03em;
   text-wrap: pretty;
+}
+
+.porque__preguntar {
+  align-self: stretch;
+  justify-content: flex-start;
 }
 
 .porque__meta {
@@ -194,11 +201,17 @@
   gap: var(--space-8);
 }
 
+.demo-pie__mensaje {
+  flex-basis: 100%;
+  font-size: var(--text-meta);
+}
+
 /* ==== Celular ==== */
 /* La ilustración se achica con el ancho: sus textos crecen en unidades del SVG para seguir
    leyéndose (a 390px el SVG queda al ~70%, así 16 → ~11px en pantalla). */
 @media (max-width: 480px) {
   .neon__rotulo { font-size: 16px; }
+  .neon__rotulo--largo { font-size: 12px; }
   .neon__monto { font-size: 20px; }
   .neon__moneda { font-size: 18px; }
   .neon__total { font-size: 26px; }
