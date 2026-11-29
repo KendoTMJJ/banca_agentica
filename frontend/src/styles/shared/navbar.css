@@ -116,6 +116,33 @@
 .conexion--espera::before { background: var(--espera); }
 
 /* ==== Celular: la píldora queda arriba con logo y conexión; los enlaces bajan al pulgar ==== */
+/* Cerrar sesión: discreto, al final de la barra (solo con login) */
+.navbar__salir {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 9px var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radio-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.navbar__salir:hover,
+.navbar__salir:focus-visible {
+  color: inherit;
+  border-color: var(--line-strong);
+}
+
+@media (max-width: 760px) {
+  .navbar__salir { padding: var(--space-8); }
+  .navbar__salir .navbar__texto { display: none; }
+}
+
 @media (max-width: 760px) {
   .navbar__barra {
     flex-wrap: nowrap;

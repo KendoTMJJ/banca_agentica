@@ -1,12 +1,50 @@
-import axios, { AxiosError } from "axios";
+import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { renovar, tokenAcceso } from "./auth/sesion";
 
 /** Si falta .env, se usa la URL del backend local (la misma de .env.example). */
 const URL_POR_DEFECTO = "http://127.0.0.1:8000";
 
-/** Único cliente HTTP. La URL sale de .env (VITE_API_URL); la API no usa cookies ni claves. */
+/**
+ * Único cliente HTTP. La URL sale de .env (VITE_API_URL). Sin cookies: cada pedido lleva el JWT de la
+ * sesión de la app (Authorization: Bearer). En modo demo no hay sesión y la API no lo pide.
+ */
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || URL_POR_DEFECTO,
   timeout: 45000,   // una explicación redactada por IA puede tardar
+});
+
+api.interceptors.request.use((config) => {
+  const token = tokenAcceso();
+  if (token) config.headers.set("Authorization", `Bearer ${token}`);
+  return config;
+});
+
+type ConReintento = InternalAxiosRequestConfig & { _renovado?: boolean };
+
+/** Lleva a iniciar sesión recordando dónde estaba la persona (una sola vez, aunque fallen varios pedidos). */
+let yendoAlLogin = false;
+const irAlLogin = () => {
+  if (yendoAlLogin || window.location.pathname.startsWith("/ingresar")) return;
+  yendoAlLogin = true;
+  const volver = `${window.location.pathname}${window.location.search}`;
+  window.location.assign(`/ingresar?volver=${encodeURIComponent(volver)}`);
+};
+
+/**
+ * 401: el JWT venció (dura minutos). Se renueva UNA vez y se reintenta el pedido; si la sesión ya
+ * terminó (se cerró en otro lado, o Belo revocó el acceso), se vuelve a iniciar sesión.
+ */
+api.interceptors.response.use(undefined, async (error: AxiosError) => {
+  const original = error.config as ConReintento | undefined;
+  if (error.response?.status !== 401 || !original || original._renovado) return Promise.reject(error);
+  original._renovado = true;
+  const token = await renovar();
+  if (!token) {
+    irAlLogin();
+    return Promise.reject(error);
+  }
+  original.headers.set("Authorization", `Bearer ${token}`);
+  return api.request(original);
 });
 
 /**

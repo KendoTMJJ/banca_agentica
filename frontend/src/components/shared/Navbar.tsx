@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { ESPERAN_A_LA_PERSONA } from "../../constants/estados";
 import { formatearMonto } from "../../utils/formato";
 import { useConsulta } from "../../hooks/useConsulta";
+import { cerrarSesion, persona } from "../../services/auth/sesion";
 import { cuentaService } from "../../services/cuenta.service";
 import { flujosService } from "../../services/flujos.service";
 import { operacionesService } from "../../services/operaciones.service";
@@ -34,6 +35,12 @@ const Navbar = () => {
   // La propuesta de reparto del sobrante también espera a la persona.
   const repartos = useConsulta(flujosService.repartosPendientes, 10000);
   const salud = useConsulta(cuentaService.salud, 30000);
+  const quien = persona();
+  // Cierra la sesión de ESTE dispositivo (el celular sigue con la suya) y vuelve a la pantalla de ingreso.
+  const salir = async () => {
+    await cerrarSesion();
+    window.location.assign("/ingresar");
+  };
   const cuantas = (operaciones.datos ?? []).filter((o) => ESPERAN_A_LA_PERSONA.includes(o.estado)).length
     + (repartos.datos?.length ?? 0);
 
@@ -76,6 +83,14 @@ const Navbar = () => {
           {conexion.texto}
           {conexion.tasa && <span className='conexion__tasa cifra'>{conexion.tasa}</span>}
         </span>
+
+        {salud.datos?.auth_modo === "belo" && (
+          <button type='button' className='navbar__salir' onClick={salir}
+                  title={quien?.email ? `Cerrar sesión de ${quien.email}` : "Cerrar sesión"}>
+            <Icono><path d='M15 4h4v16h-4' /><path d='M10 8l-4 4 4 4' /><path d='M6 12h10' /></Icono>
+            <span className='navbar__texto'>Salir</span>
+          </button>
+        )}
       </header>
     </div>
   );
