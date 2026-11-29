@@ -33,7 +33,7 @@ export const Desplegable = ({ id, abierto, alAlternar, cabeza, children, clase =
 );
 
 /** Botones de una sola opción (prioridad, tipo de destino): más rápidos que un select. */
-const Segmentado = <T extends string | number>({ etiqueta, opciones, valor, alCambiar, texto }: {
+export const Segmentado = <T extends string | number>({ etiqueta, opciones, valor, alCambiar, texto }: {
   etiqueta: string; opciones: readonly T[]; valor: T; alCambiar: (v: T) => void; texto?: (v: T) => string;
 }) => (
   <div className='segmentado' role='radiogroup' aria-label={etiqueta}>

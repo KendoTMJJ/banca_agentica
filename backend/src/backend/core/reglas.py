@@ -18,6 +18,7 @@ from backend import config
 from backend.core.db import conexion
 from backend.core.modelos import (
     CUENTAS_AHORRO,
+    MONEDAS_DOLAR,
     Decision,
     EstadoOperacion,
     Ingreso,
@@ -80,6 +81,8 @@ class ContextoEvaluacion(BaseModel):
     salidas_en_curso: dict[str, Decimal] = Field(default_factory=dict)  # por cuenta: lo comprometido sin ejecutar
     pagos_automaticos_hoy: Decimal = Decimal(0)  # pagos auto del día, en la moneda del tope diario
     convertido_del_ingreso: Decimal = Decimal(0)  # conversiones comprometidas de ESE ingreso, en su moneda
+    ahorrado_del_ingreso: Decimal = Decimal(0)  # lo ya apartado a bolsillos de ESE ingreso (sin la op evaluada)
+    bolsillos_del_ingreso: set[str] = Field(default_factory=set)  # alcancías de bolsillo que ya recibieron de él
 
 
 def _decision(tipo: TipoDecision, regla: str, detalle: str) -> Decision:
@@ -275,30 +278,40 @@ def _evaluar_reglas(
             )
         return _auto("pagos.dentro_de_limites", "Comercio permitido, dentro del límite y del presupuesto")
 
-    # 5. Impuestos (porcentaje exacto) y ahorro (como máximo el sobrante) de un ingreso
-    #    registrado, en su moneda, una sola vez.
+    # 5. Impuestos (porcentaje exacto, una vez por ingreso) y bolsillos (cada uno una vez por
+    #    ingreso; entre todos, como máximo el sobrante), de un ingreso registrado y en su moneda.
     if tipo in (TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO):
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-            destino, nombre = reglas.ingresos.alcancia_impuestos, "impuestos"
+            regla = "ingresos.porcentaje_impuestos"
         else:
-            destino, nombre = reglas.ingresos.alcancia_ahorro, "ahorro"
-        regla = f"ingresos.porcentaje_{nombre}"
+            regla = "ingresos.porcentaje_ahorro"
         ingreso = contexto.ingreso
         if ingreso is None:
             return _preguntar(regla, "No está asociada a un ingreso registrado")
-        if tipo in contexto.ingreso_ya_repartido:
-            return _bloquear("ingresos.ya_repartido", f"Ese ingreso ya tiene su {nombre} apartado")
         if operacion.moneda != ingreso.moneda:
             return _bloquear(
                 "ingresos.moneda_distinta",
                 f"El ingreso fue en {ingreso.moneda}, no en {operacion.moneda}",
             )
-        if operacion.destino != destino:
-            # Apartar plata a cualquier otro lado no es un pedido raro: es salirse del mandato.
-            return _bloquear(
-                "ingresos.alcancia_distinta",
-                f"Tus {nombre} solo van a tu alcancía '{destino}', no a '{operacion.destino}'",
-            )
+        if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
+            if tipo in contexto.ingreso_ya_repartido:
+                return _bloquear("ingresos.ya_repartido", "Ese ingreso ya tiene sus impuestos apartados")
+            destino = reglas.ingresos.alcancia_impuestos
+            if operacion.destino != destino:
+                # Apartar plata a cualquier otro lado no es un pedido raro: es salirse del mandato.
+                return _bloquear(
+                    "ingresos.alcancia_distinta",
+                    f"Tus impuestos solo van a tu alcancía '{destino}', no a '{operacion.destino}'",
+                )
+        else:
+            bolsillo = reglas.ingresos.bolsillo_de_alcancia(operacion.destino)
+            if bolsillo is None:
+                return _bloquear(
+                    "ingresos.alcancia_distinta",
+                    f"La alcancía '{operacion.destino}' no es de ninguno de tus bolsillos",
+                )
+            if operacion.destino in contexto.bolsillos_del_ingreso:
+                return _bloquear("ingresos.ya_repartido", f"Ese ingreso ya puso plata en tu bolsillo «{bolsillo.nombre}»")
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
             porcentaje = reglas.ingresos.porcentaje_impuestos
             esperado = calcular_porcentaje(ingreso.monto, porcentaje)
@@ -306,8 +319,8 @@ def _evaluar_reglas(
                 return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
             return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")
 
-        # Ahorro: lo propone el agente de reparto y la persona ya lo aprobó en la app. El motor
-        # solo verifica que no use plata comprometida: como máximo, el sobrante del ingreso.
+        # Bolsillos: los propone el agente de reparto y la persona ya lo aprobó en la app. El motor
+        # solo verifica que no use plata comprometida: entre todos, como máximo el sobrante.
         sobrante = calcular_sobrante(reglas, saldos, contexto, ingreso)
         if sobrante is None:
             return _preguntar("reparto.sin_datos", "No se pudo calcular cuánto sobra (falta el saldo o la cotización)")
@@ -322,6 +335,8 @@ def _evaluar_reglas(
     if tipo == TipoOperacion.CONVERSION:
         local = reglas.moneda_local
         cuenta_destino = next((s for s in saldos if s.cuenta == operacion.destino), None)
+        if operacion.moneda not in MONEDAS_DOLAR:
+            return _bloquear("conversion.origen", "Belo solo convierte desde dólares (USD o USDC)")
         if operacion.moneda_destino != local or operacion.moneda == local:
             return _preguntar("conversion.moneda", f"Solo se convierte automáticamente hacia {local}")
         if cuenta_destino is None or cuenta_destino.moneda != local:
@@ -443,7 +458,7 @@ def calcular_sobrante(
 
     Es el menor de dos límites:
     - Lo que deja el ingreso: su monto − los impuestos del mandato (siempre, aunque la persona no
-      los haya movido todavía) − lo ya convertido de él.
+      los haya movido todavía) − lo ya convertido de él − lo ya apartado a otros bolsillos.
     - Lo que queda libre en su cuenta: saldo − lo comprometido sin ejecutar − gastos fijos en esa
       moneda todavía sin pagar − lo que falta convertir para los gastos en moneda local − colchón.
 
@@ -465,7 +480,7 @@ def calcular_sobrante(
     colchon = reglas.seguridad.colchon(moneda) or Decimal(0)
     por_saldo = saldo - contexto.salidas_en_curso.get(cuenta, Decimal(0)) - gastos_misma_moneda - falta_convertir - colchon
     impuestos = calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_impuestos)
-    por_ingreso = ingreso.monto - impuestos - contexto.convertido_del_ingreso
+    por_ingreso = ingreso.monto - impuestos - contexto.convertido_del_ingreso - contexto.ahorrado_del_ingreso
     return max(min(por_saldo, por_ingreso), Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
 
 
@@ -476,6 +491,16 @@ def convertido_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> De
          if op.ingreso_id == ingreso_id and op.id != excluir_op and op.tipo == TipoOperacion.CONVERSION),
         Decimal(0),
     )
+
+
+def ahorro_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> tuple[Decimal, set[str]]:
+    """Lo apartado a bolsillos de un ingreso (comprometido o ejecutado) y a qué alcancías fue."""
+    total, destinos = Decimal(0), set()
+    for op in _operaciones_en(ESTADOS_COMPROMETIDOS):
+        if op.ingreso_id == ingreso_id and op.id != excluir_op and op.tipo == TipoOperacion.AHORRO_RENDIMIENTO:
+            total += op.monto
+            destinos.add(op.destino)
+    return total, destinos
 
 
 def tipos_repartidos_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> set[TipoOperacion]:
@@ -553,6 +578,7 @@ def contexto_desde_base(
         if convertido is None:
             raise ValueError(f"Falta la cotización {pago.moneda}-{moneda_presupuesto}")
         gastado_fuera += convertido
+    ahorrado, bolsillos = ahorro_del_ingreso(ingreso.id, operacion_id) if ingreso else (Decimal(0), set())
     return ContextoEvaluacion(
         cotizaciones=cotizaciones,
         cotizacion_confiable=cotizacion_confiable,
@@ -564,4 +590,6 @@ def contexto_desde_base(
         salidas_en_curso=calcular_salidas_en_curso(),
         pagos_automaticos_hoy=calcular_pagos_automaticos_hoy(reglas, totales, referencia),
         convertido_del_ingreso=convertido_del_ingreso(ingreso.id, operacion_id) if ingreso else Decimal(0),
+        ahorrado_del_ingreso=ahorrado,
+        bolsillos_del_ingreso=bolsillos,
     )

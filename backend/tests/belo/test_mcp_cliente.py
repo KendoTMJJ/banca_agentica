@@ -78,13 +78,13 @@ def test_alcancias():
 
 def test_movimientos_normalizados_y_filtros():
     crudo = {"id": "tx-1", "type": "deposit", "status": "success", "currency": "USDT", "amount": "5.123456",
-             "createdAt": "2026-11-28T10:00:00Z", "receipt": {"counterparty": {"name": "Ana <b>"}}}
+             "createdAt": "2026-11-28T10:00:00Z", "receipt": {"counterparty": {"name": "Ana <b>", "belotag": "$ana"}}}
     sesion = SesionFalsa({"belo_list_transactions": {"data": [crudo], "pagination": {}}})
     movimientos = cliente(sesion).obtener_movimientos(desde="2026-11-27T00:00:00Z", limite=500)
     assert movimientos[0] == {"id": "tx-1", "tipo": "deposito", "estado": "completada", "aprobacion": None,
                               "codigo_belo": "USDT", "moneda": "USD", "monto": "5.123456",
-                              "fecha": "2026-11-28T10:00:00Z", "contraparte": "Ana <b>", "destino": None,
-                              "entrante": True}
+                              "fecha": "2026-11-28T10:00:00Z", "contraparte": "Ana <b>", "contraparte_belotag": "$ana",
+                              "destino": None, "entrante": True}
     assert sesion.llamadas == [("belo_list_transactions", {"limit": 100, "from": "2026-11-27T00:00:00Z"})]
 
 
@@ -265,3 +265,43 @@ def test_si_la_sesion_no_abre_la_llamada_falla_como_no_disponible():
     with pytest.raises(ErrorBeloNoDisponible):
         c.obtener_saldos()
     c.cerrar()
+
+
+def test_consultas_simultaneas_abren_una_sola_sesion():
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    aperturas = []
+
+    @asynccontextmanager
+    async def abrir():
+        aperturas.append(1)
+        await asyncio.sleep(0.05)          # abrir la sesión tarda: las otras llamadas llegan mientras tanto
+        yield SesionFalsa({"belo_list_vaults": {"data": []}, "belo_get_balances": SALDOS})
+
+    c = ClienteBeloMCP(abrir_sesion=abrir, exigir_login=False)
+    _ABIERTOS.append(c)
+    with ThreadPoolExecutor(max_workers=4) as hilos:
+        resultados = list(hilos.map(lambda _: c.obtener_alcancias(), range(4)))
+    assert resultados == [[]] * 4 and len(aperturas) == 1
+
+
+def test_las_lecturas_se_reutilizan_y_una_escritura_las_borra(monkeypatch):
+    monkeypatch.setenv("BELO_CACHE_LECTURAS_SEGUNDOS", "30")
+    sesion = SesionFalsa({"belo_get_balances": SALDOS, "belo_preview_transfer": {"data": {"id": "tx-1"}}})
+    c = cliente(sesion)
+    c.obtener_saldos()
+    c.obtener_saldos()
+    assert [n for n, _ in sesion.llamadas].count("belo_get_balances") == 1   # la segunda salió del caché
+    c.cotizar_transferencia("alias.x", "ALIAS", "10.00", "ARS")
+    c.obtener_saldos()
+    assert [n for n, _ in sesion.llamadas].count("belo_get_balances") == 2   # después de escribir, se lee de nuevo
+
+
+def test_sin_cache_siempre_se_consulta(monkeypatch):
+    monkeypatch.setenv("BELO_CACHE_LECTURAS_SEGUNDOS", "0")
+    sesion = SesionFalsa({"belo_get_balances": SALDOS})
+    c = cliente(sesion)
+    c.obtener_saldos()
+    c.obtener_saldos()
+    assert [n for n, _ in sesion.llamadas].count("belo_get_balances") == 2

@@ -23,6 +23,8 @@ type Vec = number[];
 
 const GRADO = Math.PI / 180;
 /** Giro propio del planeta: una vuelta cada ~9 minutos. */
+/** Cada cuántos ms se dibuja el planeta quieto (~12 por segundo). */
+const CUADRO_QUIETO_MS = 80;
 const GIRO = 0.0115;
 /** Qué tan rápido llega al estado nuevo (1/s): ~1,8 s en asentarse. */
 const SUAVIDAD = 2.1;
@@ -148,7 +150,8 @@ export function crearCosmos(lienzo: HTMLCanvasElement, urlTierra: string, opcion
   const medir = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const ancho = lienzo.clientWidth || window.innerWidth;
-    escala = dpr * (ancho < 760 ? 0.6 : 0.72);
+    // Resolución del lienzo: el planeta es suave y difuso, no necesita píxeles nítidos.
+    escala = dpr * (ancho < 760 ? 0.5 : 0.6);
     lienzo.width = Math.max(1, Math.round(ancho * escala));
     lienzo.height = Math.max(1, Math.round((lienzo.clientHeight || window.innerHeight) * escala));
     gl.viewport(0, 0, lienzo.width, lienzo.height);
@@ -202,8 +205,9 @@ export function crearCosmos(lienzo: HTMLCanvasElement, urlTierra: string, opcion
       distancia = Math.max(distancia, Math.abs(d));
     }
     const enTransicion = distancia > 0.0005;
-    // Quieto, ~30 cuadros por segundo alcanzan para un giro tan lento
-    if (enTransicion || ahora - ultimoDibujo > 32) {
+    // Quieto, ~12 cuadros por segundo alcanzan para un giro tan lento (antes ~30: pesaba en
+    // gráficas integradas). En una transición entre pestañas se dibuja cada cuadro.
+    if (enTransicion || ahora - ultimoDibujo > CUADRO_QUIETO_MS) {
       dibujar((ahora - inicio) / 1000);
       ultimoDibujo = ahora;
     }

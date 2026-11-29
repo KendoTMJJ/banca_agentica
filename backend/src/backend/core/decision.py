@@ -30,6 +30,7 @@ from backend.core.modelos import (
 )
 from backend.core.operaciones import listar_operaciones, obtener_operacion
 from backend.core.reglas import (
+    EQUIVALENTES,
     ContextoEvaluacion,
     calcular_sobrante,
     contexto_desde_base,
@@ -169,7 +170,8 @@ def tope_conversion_actual(reglas: Reglas, saldos: list[Saldo], belo=None,
     """
     cotizacion = obtener_cotizaciones(belo or obtener_belo(), reglas.moneda_local)
     cotizaciones = cotizacion.cotizaciones if cotizacion.confiable else cotizaciones_respaldo(reglas.moneda_local)
-    tasa = cotizaciones.get(f"{moneda_origen}-{reglas.moneda_local}")
+    # USDC es un dólar digital: cotiza como USD (EQUIVALENTES).
+    tasa = cotizaciones.get(f"{EQUIVALENTES.get(moneda_origen, moneda_origen)}-{reglas.moneda_local}")
     if tasa is None:
         return TopeConversion(None, None, cotizacion, {})
     try:

@@ -45,6 +45,41 @@ def confirmar(ingreso_id: str, cliente: str) -> None:
             (ingreso_id, cliente, ahora().isoformat()),
         )
         con.execute("UPDATE ingresos SET cliente = ? WHERE id = ?", (cliente, ingreso_id))
+    belotag = belotag_de_ingreso(ingreso_id)
+    if belotag:
+        recordar_belotag(belotag, cliente)   # el próximo cobro de ese belotag ya se reconoce solo
+
+
+def cliente_por_belotag(belotag: str | None) -> str | None:
+    if not belotag:
+        return None
+    with conexion() as con:
+        fila = con.execute("SELECT cliente FROM clientes_belotag WHERE belotag = ?", (belotag,)).fetchone()
+    return fila["cliente"] if fila else None
+
+
+def todos_los_belotags() -> dict[str, str]:
+    """{belotag: cliente}, para nombrar los movimientos del historial."""
+    with conexion() as con:
+        return {f["belotag"]: f["cliente"] for f in con.execute("SELECT belotag, cliente FROM clientes_belotag")}
+
+
+def recordar_belotag(belotag: str, cliente: str) -> None:
+    with transaccion() as con:
+        con.execute("INSERT INTO clientes_belotag (belotag, cliente, fecha) VALUES (?, ?, ?) "
+                    "ON CONFLICT(belotag) DO UPDATE SET cliente = excluded.cliente, fecha = excluded.fecha",
+                    (belotag, cliente, ahora().isoformat()))
+
+
+def guardar_belotag_de_ingreso(ingreso_id: str, belotag: str) -> None:
+    with transaccion() as con:
+        con.execute("INSERT OR IGNORE INTO belotag_de_ingreso (ingreso_id, belotag) VALUES (?, ?)", (ingreso_id, belotag))
+
+
+def belotag_de_ingreso(ingreso_id: str) -> str | None:
+    with conexion() as con:
+        fila = con.execute("SELECT belotag FROM belotag_de_ingreso WHERE ingreso_id = ?", (ingreso_id,)).fetchone()
+    return fila["belotag"] if fila else None
 
 
 def obtener(ingreso_id: str) -> Conciliacion | None:
