@@ -31,7 +31,7 @@ export const ESTADOS: Record<EstadoOperacion, InfoEstado> = {
 
 export const TIPOS: Record<TipoOperacion, string> = {
   separar_impuestos: "Impuestos",
-  ahorro_rendimiento: "Bolsillo",
+  ahorro_rendimiento: "Ahorro",
   conversion: "Conversión",
   pago: "Pago",
   congelar_tarjeta: "Tarjeta congelada",

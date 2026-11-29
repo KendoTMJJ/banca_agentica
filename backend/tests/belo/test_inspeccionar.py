@@ -1,4 +1,4 @@
-"""El inspector de movimientos muestra la forma y nunca los datos de la persona."""
+"""El inspector de depósitos muestra la forma y nunca los datos de la persona."""
 
 import json
 
@@ -17,22 +17,14 @@ DEPOSITO = {
     "metadata": {"address": "estudio.norte.pagos", "network": "TRON"},
     "tags": [{"label": "cliente"}],
 }
-TRANSFERENCIA_ENTRANTE = {
-    "id": "tx-secreta-456", "type": "transfer", "status": "success", "currency": "USDT", "amount": "25",
-    "direction": "incoming", "isIncoming": True,
-    "receipt": {"counterparty": {"name": "Agencia Lumen", "belotag": "$agencialumen"}},
-}
-TRANSFERENCIA_SALIENTE = {"id": "tx-secreta-789", "type": "transfer", "status": "success", "currency": "COLt",
-                          "amount": "-1", "metadata": {"address": "depto.palermo", "addressType": "ALIAS"}}
-DATOS_PERSONALES = ("tx-secreta", "Estudio Norte", "0000003100099999999999", "estudio.norte.pagos",
-                    "Agencia Lumen", "$agencialumen", "depto.palermo", "1000", "25")
+DATOS_PERSONALES = ("tx-secreta-123", "Estudio Norte", "0000003100099999999999", "estudio.norte.pagos", "1000")
 
 
 def test_muestra_los_campos_y_los_codigos_pero_no_los_valores():
     resumen = inspeccionar.resumir([DEPOSITO, {**DEPOSITO, "receipt": {}}])
     campos = {c["campo"]: c for c in resumen["campos"]}
 
-    assert campos["receipt.counterparty.cvu"]["en"] == 1
+    assert campos["receipt.counterparty.cvu"]["en_depositos"] == 1
     assert campos["type"]["codigos"] == ["deposit"]
     assert campos["receipt.counterparty.addressType"]["codigos"] == ["CVU"]
     assert "receipt.counterparty.cvu" in resumen["posibles_identificadores_de_quien_paga"]
@@ -41,20 +33,10 @@ def test_muestra_los_campos_y_los_codigos_pero_no_los_valores():
     assert not any(dato in texto for dato in DATOS_PERSONALES)
 
 
-def test_las_transferencias_dicen_si_entran_por_el_signo_y_los_campos_de_direccion():
-    resumen = inspeccionar.resumir([TRANSFERENCIA_ENTRANTE, TRANSFERENCIA_SALIENTE])
-    campos = {c["campo"]: c for c in resumen["campos"]}
-    assert resumen["signos_del_monto"] == {"positivo": 1, "negativo": 1}
-    assert campos["direction"]["codigos"] == ["incoming"] and campos["isIncoming"]["codigos"] == ["sí"]
-    assert {"direction", "isIncoming"} <= set(resumen["posibles_campos_de_direccion"])
-    assert "receipt.counterparty.belotag" in resumen["posibles_identificadores_de_quien_paga"]
-    assert not any(dato in json.dumps(resumen, ensure_ascii=False) for dato in DATOS_PERSONALES)
-
-
 def test_lo_que_imprime_tampoco_trae_datos(capsys):
-    inspeccionar.imprimir(inspeccionar.resumir([DEPOSITO, TRANSFERENCIA_ENTRANTE]), "En la LISTA")
+    inspeccionar.imprimir(inspeccionar.resumir([DEPOSITO]))
     salida = capsys.readouterr().out
-    assert "receipt.counterparty.cvu" in salida and "Signo del monto: positivo 2" in salida
+    assert "receipt.counterparty.cvu" in salida
     assert not any(dato in salida for dato in DATOS_PERSONALES)
 
 
@@ -64,7 +46,7 @@ def test_reconoce_depositos_por_tipo_o_direccion():
     assert not inspeccionar.es_deposito({"type": "transfer", "direction": "out"})
 
 
-def test_main_agrupa_por_tipo_y_solo_lee(monkeypatch, tmp_path, capsys):
+def test_main_con_un_belo_falso_solo_lee(monkeypatch, tmp_path, capsys):
     llamadas = []
 
     class BeloFalso:
@@ -72,7 +54,7 @@ def test_main_agrupa_por_tipo_y_solo_lee(monkeypatch, tmp_path, capsys):
             llamadas.append(herramienta)
             assert not escritura
             if herramienta == "belo_list_transactions":
-                return {"data": [DEPOSITO, TRANSFERENCIA_ENTRANTE, TRANSFERENCIA_SALIENTE, {"type": "swap", "id": "otra"}]}
+                return {"data": [DEPOSITO, {"type": "swap", "id": "otra"}]}
             return {**DEPOSITO, "detalle_extra": {"bank": "x"}}
 
         def cerrar(self):
@@ -84,12 +66,11 @@ def test_main_agrupa_por_tipo_y_solo_lee(monkeypatch, tmp_path, capsys):
 
     assert set(llamadas) == {"belo_list_transactions", "belo_get_transaction", "cerrar"}
     assert llamadas[-1] == "cerrar"
-    guardado = json.loads((tmp_path / "inspeccion_movimientos.json").read_text(encoding="utf-8"))
-    assert set(guardado["por_tipo"]) == {"deposit", "transfer", "swap"}
-    assert guardado["por_tipo"]["transfer"]["lista"]["revisados"] == 2
-    assert any(c["campo"] == "detalle_extra.bank" for c in guardado["por_tipo"]["deposit"]["detalle"]["campos"])
+    guardado = json.loads((tmp_path / "inspeccion_depositos.json").read_text(encoding="utf-8"))
+    assert guardado["lista"]["depositos_revisados"] == 1
+    assert any(c["campo"] == "detalle_extra.bank" for c in guardado["detalle"]["campos"])
     salida = capsys.readouterr().out + json.dumps(guardado)
-    assert "Movimientos leídos: 4 (por tipo: transfer 2, deposit 1, swap 1)" in salida
+    assert "Transacciones leídas: 2 (por tipo: deposit 1, swap 1)" in salida
     assert not any(dato in salida for dato in DATOS_PERSONALES)
 
 

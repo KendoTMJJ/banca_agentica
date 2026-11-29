@@ -231,12 +231,6 @@ def belo_archivo_tokens() -> Path:
     return ruta("BELO_ARCHIVO_TOKENS", ruta_datos() / "belo_oauth.json")
 
 
-def belo_cache_lecturas_segundos() -> float:
-    """Cuántos segundos se reutiliza una lectura de Belo (saldos, alcancías, movimientos). 0 = nunca.
-    Una escritura (cotizar o confirmar) borra lo guardado."""
-    return numero("BELO_CACHE_LECTURAS_SEGUNDOS", 3.0, minimo=0)
-
-
 def belo_verificar_segundos() -> float:
     """Cada cuántos segundos se revisa en Belo lo que espera a la persona. 0 = solo con POST /verificacion."""
     return numero("BELO_VERIFICAR_SEGUNDOS", 10.0, minimo=0)
@@ -256,12 +250,8 @@ def belo_ingresos_margen() -> timedelta:
     return timedelta(hours=numero("BELO_INGRESOS_MARGEN_HORAS", 24.0, minimo=0))
 
 
-TODAS_LAS_MONEDAS = ("USD", "USDC") + MONEDAS_LOCALES
-
-
 def belo_monedas_de_ingreso() -> set[str]:
-    """Qué depósitos cuentan como cobro. Vacío o sin definir: todas las monedas del mandato."""
-    return set(lista("BELO_MONEDAS_INGRESO", TODAS_LAS_MONEDAS))
+    return set(lista("BELO_MONEDAS_INGRESO", ("USD", "USDC")))
 
 
 # ---------------------------------------------------------------- cotización

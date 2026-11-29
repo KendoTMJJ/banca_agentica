@@ -97,18 +97,6 @@ CREATE TABLE IF NOT EXISTS conciliaciones (
     motivo     TEXT NOT NULL DEFAULT '',
     fecha      TEXT NOT NULL
 );
-
--- Quién es cada belotag (lo dijo Belo con el nombre, o lo confirmó la persona) y de qué belotag
--- vino cada cobro. Con eso, el próximo cobro del mismo cliente se reconoce solo.
-CREATE TABLE IF NOT EXISTS clientes_belotag (
-    belotag TEXT PRIMARY KEY,
-    cliente TEXT NOT NULL,
-    fecha   TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS belotag_de_ingreso (
-    ingreso_id TEXT PRIMARY KEY,
-    belotag    TEXT NOT NULL
-);
 """
 
 
@@ -159,8 +147,7 @@ def inicializar_bd() -> None:
         _migrar(con)
 
 
-TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis", "conciliaciones",
-                   "clientes_belotag", "belotag_de_ingreso")
+TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis", "conciliaciones")
 
 
 def reiniciar_bd() -> None:

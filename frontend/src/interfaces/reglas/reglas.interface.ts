@@ -24,34 +24,13 @@ export interface GastoFijo {
   [extra: string]: unknown;
 }
 
-export type Importancia = "alta" | "media" | "baja";
-
-/**
- * Una meta de la persona ("Viaje", "Invertir"), ligada a una alcancía de belo. En cada cobro el
- * agente de reparto propone cuánto poner en cada bolsillo con lo que sobra después de los gastos fijos.
- */
-export interface Bolsillo {
-  /** Lo asigna el backend a partir del nombre si llega vacío. */
-  id: string;
-  nombre: string;
-  alcancia: string;
-  meta_monto: string | null;
-  /** null: la moneda de la alcancía. */
-  meta_moneda: string | null;
-  /** "AAAA-MM-DD" o null. */
-  meta_fecha: string | null;
-  importancia: Importancia;
-}
-
-export const MAX_BOLSILLOS = 6;
-
 export interface Reglas {
   moneda_local: string;
   ingresos: {
     porcentaje_impuestos: string;
-    /** Id de la alcancía de belo de los impuestos (la persona mueve la plata; el agente lo verifica). */
+    /** Ids de las alcancías de Belo (la persona mueve la plata; el agente lo verifica). */
     alcancia_impuestos: string;
-    bolsillos: Bolsillo[];
+    alcancia_ahorro: string;
     [extra: string]: unknown;
   };
   pagos: {

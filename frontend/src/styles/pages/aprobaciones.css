@@ -28,6 +28,8 @@
 .aprobar__cuerpo {
   border-radius: var(--radio-panel);
   background: var(--surface-vidrio);
+  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-24) var(--space-48);
@@ -242,6 +244,8 @@
   height: 44px;
   border-radius: var(--radio-pill);
   background: var(--surface-vidrio);
+  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
   color: var(--text);
   display: flex;
   align-items: center;
@@ -309,95 +313,8 @@
   overflow: hidden;
 }
 
-.reparto-barra__bolsillo { fill: var(--bolsillo); transition: width 260ms ease, x 260ms ease; }
-.reparto-barra__cuenta { fill: var(--text); transition: width 260ms ease, x 260ms ease; }
-
-/* Un renglón por bolsillo: aro de la meta, nombre, cómo viene y el monto (editable) */
-.reparto__bolsillos {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-.reparto__bolsillo {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px 12px 12px;
-  border-radius: var(--radio-campo);
-  background: var(--fondo-caja-marca);
-  border: 1px solid transparent;
-  transition: border-color 180ms ease;
-}
-
-.reparto__bolsillo--editado { border-color: var(--belo-soft); }
-
-.reparto__bolsillo .bolsillo-aro__pista { fill: rgba(0, 0, 0, 0.35); }
-
-.reparto__bolsillo-textos {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.reparto__bolsillo-nombre {
-  font-size: var(--text-destacado);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reparto__bolsillo-monto {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.reparto__bolsillo-monto .campo-pildora {
-  width: 7.5em;
-  text-align: right;
-  font-weight: var(--weight-bold);
-}
-
-.reparto__moneda {
-  font-size: var(--text-meta);
-  color: var(--belo-texto);
-  min-width: 3ch;
-}
-
-.reparto__bolsillo--cuenta { background: transparent; border: 1px dashed var(--linea-marca); }
-.reparto__bolsillo--cuenta .reparto__bolsillo-nombre { white-space: normal; }
-
-.reparto__cuenta-icono {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--text);
-}
-
-.reparto__monto--cuenta { font-size: var(--text-destacado); padding-right: calc(3ch + 6px); }
-.reparto__monto--excede { color: var(--alerta-texto); }
-
-.reparto__deshacer {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
+.reparto-barra__ahorro { fill: var(--hecho); }
+.reparto-barra__cuenta { fill: var(--text); }
 
 .reparto__partes {
   display: grid;
@@ -575,10 +492,6 @@
     line-height: 1.1;
     letter-spacing: -0.045em;
   }
-
-  .reparto__bolsillo { gap: 10px; padding: 10px; }
-  .reparto__bolsillo-monto .campo-pildora { width: 6em; }
-  .reparto__monto--cuenta { padding-right: 0; }
 
   .reparto-barra {
     height: 14px;

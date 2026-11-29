@@ -30,7 +30,7 @@ function diaDelCobro(operaciones: Operacion[]): string {
 }
 
 /** Todo lo que pasó con un cobro: cada decisión con su porqué, su estado y lo que sobró. */
-const IngresoExplicado = ({ ingresoId, operaciones, destinos }: Props) => {
+const IngresoExplicado = ({ ingresoId, operaciones, alcancias, destinos }: Props) => {
   const pedir = useCallback(() => explicacionesService.deIngreso(ingresoId), [ingresoId]);
   const { datos, error } = useConsulta(pedir, 10000, "No se pudo cargar la explicación de este cobro.");
   const pedirFlujo = useCallback(() => flujosService.ver(`ingreso_${ingresoId}`).catch(() => null), [ingresoId]);
@@ -56,10 +56,9 @@ const IngresoExplicado = ({ ingresoId, operaciones, destinos }: Props) => {
       {propuesta && (
         <article className='movimiento'>
           <div className='movimiento__cuerpo'>
-            <p className='movimiento__frase'>Te propuse repartir el {formatearPorcentaje(propuesta.porcentaje_ahorro)} de lo que sobró entre tus bolsillos.</p>
+            <p className='movimiento__frase'>Te propuse guardar el {formatearPorcentaje(propuesta.porcentaje_ahorro)} de lo que sobró.</p>
             <span className='movimiento__meta cifra'>
-              {(propuesta.asignaciones ?? []).filter((a) => Number(a.monto) > 0)
-                .map((a) => `${formatearMonto(a.monto, propuesta.moneda)} a «${a.nombre}»`).join(", ") || "Nada a tus bolsillos"}{" "}
+              {formatearMonto(propuesta.ahorro, propuesta.moneda)} a tu alcancía {alcancias.find((a) => a.id === propuesta.alcancia)?.nombre ?? "de ahorro"}{" "}
               y {formatearMonto(propuesta.liquido, propuesta.moneda)} en tu cuenta. Propuesta {propuesta.ronda} de {propuesta.max_rondas}.
               {ordenadas.length > 0 && ` ${formatearHora(ordenadas[ordenadas.length - 1].creado_en)}`}
             </span>

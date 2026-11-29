@@ -68,7 +68,6 @@ class RepartoRespondido(BaseModel):
     thread_id: str
     accion: Literal["aprobar", "ajustar", "rechazar"]
     porcentaje_ahorro: str | None = None
-    montos: dict[str, str] | None = None
     mensaje: str | None = None
     propuesta: dict[str, Any] | None = None   # la propuesta que estaba vigente al responder
 
@@ -135,13 +134,11 @@ class RespuestaReparto(BaseModel):
     """Qué hace la persona con la propuesta de reparto.
 
     - ``aprobar``: se aparta el ahorro propuesto (después, el motor y Belo).
-    - ``ajustar``: con ``montos`` ({id del bolsillo: monto en texto}), con ``porcentaje_ahorro``
-      (del sobrante, 0–100, como texto, repartido entre los bolsillos) o con un ``mensaje``.
+    - ``ajustar``: con ``porcentaje_ahorro`` (del sobrante, 0–100, como texto) o con un ``mensaje``.
     - ``rechazar``: lo que sobró queda en la cuenta.
     """
 
     accion: Literal["aprobar", "ajustar", "rechazar"]
-    montos: dict[str, Decimal | str] | None = None
     porcentaje_ahorro: Decimal | str | None = None
     mensaje: str | None = Field(default=None, max_length=300)
 
@@ -170,7 +167,6 @@ def responder_reparto(thread_id: str, respuesta: RespuestaReparto, flujo: FlujoD
     guardar_analisis("reparto_respondido", {
         "thread_id": thread_id, "accion": respuesta.accion,
         "porcentaje_ahorro": None if respuesta.porcentaje_ahorro is None else str(respuesta.porcentaje_ahorro),
-        "montos": None if respuesta.montos is None else {k: str(v) for k, v in respuesta.montos.items()},
         "mensaje": respuesta.mensaje, "propuesta": vigente,
     })
     return ver_flujo(thread_id, flujo)

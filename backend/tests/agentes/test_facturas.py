@@ -197,7 +197,7 @@ def test_api_alcancias_marca_las_del_mandato(belo):
         r = TestClient(app).get("/alcancias")
         assert r.status_code == 200
         usos = {a["id"]: a["uso"] for a in r.json()}
-        assert usos == {"1": "impuestos", "2": "ahorro", "3": None, "4": None}
+        assert usos == {"1": "impuestos", "2": "ahorro"}
         assert TestClient(app).get("/facturas").status_code == 200
     finally:
         app.dependency_overrides.clear()

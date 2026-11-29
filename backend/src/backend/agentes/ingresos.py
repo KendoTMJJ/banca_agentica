@@ -1,17 +1,13 @@
 """Agente de ingresos.
 
 Ante un ingreso registrado por la API propone, en este orden y siempre desde la cuenta de la
-moneda del ingreso (``cuenta_de_ingreso``: USD → ``cuenta_usd``, COP → ``cuenta_cop``…). Se acepta
-cualquier moneda de Belo del mandato (``MONEDAS_DE_INGRESO``: USD, USDC y las 7 monedas locales):
+moneda del ingreso (``cuenta_de_ingreso``: USD → ``cuenta_usd``; las monedas aceptadas están en
+``MONEDAS_DE_INGRESO``):
 
-1. ``separar_impuestos``: el porcentaje del mandato, en la moneda del ingreso, a la alcancía de
-   impuestos del mandato (``reglas.ingresos.alcancia_impuestos``). Nunca lo elige el plan.
-2. ``conversion`` a moneda local, SOLO si el ingreso es en dólares (USD o USDC: Belo convierte
-   desde dólares): lo que eligió el planificador, como máximo lo que falta para los gastos fijos
-   del mes (sin bajar del colchón de la cuenta de origen); sin plan, todo eso.
-   - Ingreso en la moneda local del mandato: no hace falta convertir.
-   - Ingreso en otra moneda local (p. ej. ARS viviendo en COP): Belo no convierte entre monedas
-     locales, así que queda en su cuenta y se avisa.
+1. ``separar_impuestos``: el porcentaje del mandato, a la alcancía de impuestos del mandato
+   (``reglas.ingresos.alcancia_impuestos``). Nunca lo elige el plan.
+2. ``conversion`` a moneda local: lo que eligió el planificador, como máximo lo que falta
+   para los gastos fijos del mes (sin bajar del colchón de la cuenta de origen); sin plan, todo eso.
 
 El ahorro ya no sale de aquí: después de los gastos fijos, el agente de reparto propone qué hacer
 con lo que sobra y la persona lo aprueba (``agentes/reparto.py``).
@@ -47,7 +43,6 @@ from backend.core.decision import (
     tope_conversion_actual,
 )
 from backend.core.modelos import (
-    MONEDAS_DOLAR,
     Agente,
     ClaveReutilizada,
     Moneda,
@@ -64,8 +59,9 @@ from backend.core.modelos import (
 from backend.core.operaciones import guardar_operacion, obtener_por_clave
 from backend.core.reglas import obtener_reglas
 
-# Monedas en las que se aceptan ingresos: todas las del mandato (las que ofrece Belo como saldo).
-MONEDAS_DE_INGRESO = frozenset(Moneda)
+# Monedas en las que se aceptan ingresos. Agregar USDC cuando el núcleo lo soporte como origen
+# (``cuenta_operativa(USDC)``, colchón y tope de conversión): el resto del agente ya lo usa.
+MONEDAS_DE_INGRESO = frozenset({Moneda.USD})
 # Compatibilidad: la cuenta de un ingreso en USD. Usar ``cuenta_de_ingreso(moneda)``.
 CUENTA_INGRESOS = "cuenta_usd"
 TIPO_EVENTO_AVISO = "aviso"
@@ -140,7 +136,7 @@ class EventoIngreso(BaseModel):
     def _moneda_aceptada(cls, valor: Moneda) -> Moneda:
         if cuenta_de_ingreso(valor) is None:
             aceptadas = ", ".join(sorted(m.value for m in MONEDAS_DE_INGRESO))
-            raise ValueError(f"solo se procesan ingresos en: {aceptadas}")
+            raise ValueError(f"por ahora solo se procesan ingresos en: {aceptadas}")
         return valor
 
     @property
@@ -246,17 +242,11 @@ def proponer_operaciones_ingreso(
 
     apartado = sum((op.monto for op in operaciones), Decimal(0))
 
-    # 2. Conversión para los gastos fijos en moneda local (Belo solo convierte desde dólares).
+    # 2. Conversión para los gastos fijos en moneda local.
     local = reglas.moneda_local
     # La cuenta de la convención (cuenta_<moneda>), que es de donde salen los pagos.
     cuenta_local = next((s for s in saldos if s.cuenta == cuenta_operativa(local)), None)
-    if moneda == local:
-        pass  # llegó en la moneda en la que vive: no hace falta convertir
-    elif moneda not in MONEDAS_DOLAR:
-        avisos.append(
-            f"Llegó en {moneda} y tu moneda local es {local}: Belo solo convierte desde dólares, así que "
-            f"no convierto; queda en tu cuenta de {moneda}.")
-    elif tope_conversion_usd is None or tasa_usd_local is None:
+    if tope_conversion_usd is None or tasa_usd_local is None:
         pass  # sin tope no se convierte; el motivo concreto lo registra quien calculó el tope
     elif cuenta_local is None:
         avisos.append(f"No propongo conversión: no encuentro una cuenta en {local}.")
@@ -424,10 +414,7 @@ def nodo_ingresos(estado: dict, config: RunnableConfig) -> dict:
     reglas = obtener_reglas()
     belo = LectorBelo(obtener_belo())
     saldos = _leer_saldos(belo, avisos)
-    # Solo un ingreso en dólares se convierte: para el resto no hace falta (ni sirve) el tope.
-    tope, tasa, salidas_usd = (_calcular_tope(belo, reglas, saldos, avisos, evento.moneda)
-                               if evento.moneda in MONEDAS_DOLAR and evento.moneda != reglas.moneda_local
-                               else (None, None, Decimal(0)))
+    tope, tasa, salidas_usd = _calcular_tope(belo, reglas, saldos, avisos, evento.moneda)
 
     propuesta = proponer_operaciones_ingreso(evento, reglas, saldos, thread_id, tope, tasa, plan, salidas_usd)
     avisos.extend(propuesta.avisos)

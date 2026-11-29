@@ -197,25 +197,18 @@ function quienNecesitaTuOk(op: Operacion): string {
   return comercio.charAt(0).toLocaleUpperCase("es") + comercio.slice(1);
 }
 
-/** "Viaje 600 USD, Inversión 200 USD" — lo que la propuesta pone en cada bolsillo. */
-function enBolsillos(propuesta: PropuestaReparto): string {
-  const con = (propuesta.asignaciones ?? []).filter((a) => Number(a.monto) > 0);
-  return con.map((a) => `${a.nombre} ${formatearMontoCorto(a.monto, propuesta.moneda)}`).join(", ");
-}
-
-const PanelPropuesta = ({ propuesta, cuantas }: { propuesta: PropuestaReparto; cuantas: number; alcancias: Alcancia[] }) => {
-  const reparto = enBolsillos(propuesta);
-  const rinde = tasaAnual(propuesta.rendimiento_liquido);
+const PanelPropuesta = ({ propuesta, cuantas, alcancias }: { propuesta: PropuestaReparto; cuantas: number; alcancias: Alcancia[] }) => {
+  const alcancia = alcancias.find((a) => a.id === propuesta.alcancia);
+  const rinde = tasaAnual(propuesta.rendimiento_alcancia ?? alcancia?.rendimiento);
   return (
     <section className='panel pendiente-resumen' aria-live='polite' aria-labelledby='titulo-pendiente'>
       <div className='pendiente-resumen__texto'>
         <span className='etiqueta etiqueta--espera'>{cuantas === 1 ? "1 cosa espera por ti" : `${cuantas} cosas esperan por ti`}</span>
         <h2 id='titulo-pendiente' className='titulo-panel'>
-          Te sobraron {formatearMonto(propuesta.sobrante, propuesta.moneda)}. ¿Pongo {formatearMonto(propuesta.ahorro, propuesta.moneda)} en tus bolsillos?
+          Te sobraron {formatearMonto(propuesta.sobrante, propuesta.moneda)}. ¿Guardo {formatearMonto(propuesta.ahorro, propuesta.moneda)}?
         </h2>
         <p className='pendiente-resumen__detalle'>
-          {reparto ? `El agente propone: ${reparto}` : "El agente propone dejar todo en tu cuenta"}
-          {` y ${formatearMontoCorto(propuesta.liquido, propuesta.moneda)} en tu cuenta`}
+          El agente propone llevar el {formatearPorcentaje(propuesta.porcentaje_ahorro)} a tu alcancía {alcancia?.nombre ?? "de ahorro"}
           {rinde ? `, que rinde ${rinde} anual` : ""}. {propuesta.razon}
         </p>
       </div>
