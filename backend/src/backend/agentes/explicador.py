@@ -143,14 +143,17 @@ class Explicacion(BaseModel):
 # ---------------------------------------------------------------- las reglas en lenguaje simple
 
 POR_QUE: dict[str, str] = {
+    "ingresos.porcentaje_impuestos": "Tus impuestos se apartan con el porcentaje exacto de tus reglas.",
+    "ingresos.porcentaje_ahorro": "Lo de tus bolsillos sale de un ingreso registrado y lo decides tú.",
     "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tus reglas no reparten automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
-    "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tus reglas.",
+    "ingresos.alcancia_distinta": "Tus impuestos y tus bolsillos solo van a las alcancías que elegiste en tus reglas.",
     "reparto.dentro_del_sobrante": "Ahorra solo de lo que sobró después de impuestos, gastos fijos y colchón, como aprobaste.",
-    "reparto.supera_el_sobrante": "El ahorro superaba lo que sobró después de impuestos, gastos fijos y colchón.",
+    "reparto.supera_el_sobrante": "Lo de tus bolsillos superaba lo que sobró después de impuestos, gastos fijos y colchón.",
     "reparto.sin_datos": "No se pudo calcular cuánto sobró: faltaba el saldo o la cotización.",
     "conversion.destino": "La conversión iba a una cuenta que no es tuya en moneda local.",
     "conversion.moneda": "Solo se convierte de dólares a tu moneda local.",
+    "conversion.origen": "Belo solo convierte desde dólares (USD o USDC).",
     "conversion.gastos_fijos": "Convierte solo lo necesario para tus gastos fijos del mes.",
     "conversion.fuera_de_gastos_fijos": "Convertía más de lo que necesitan tus gastos fijos del mes.",
     "conversion.sin_cotizacion": "No había una cotización verificada de Belo para calcular la conversión.",
@@ -176,7 +179,7 @@ POR_QUE_GENERICO = "Lo decidió el motor según tus reglas."
 
 ETIQUETAS = {
     TipoOperacion.SEPARAR_IMPUESTOS: "Impuestos",
-    TipoOperacion.AHORRO_RENDIMIENTO: "Ahorro",
+    TipoOperacion.AHORRO_RENDIMIENTO: "Bolsillos",
     TipoOperacion.CONVERSION: "A moneda local",
     TipoOperacion.PAGO: "Pago",
     TipoOperacion.CONGELAR_TARJETA: "Tarjeta congelada",
@@ -311,10 +314,25 @@ def visual_linea_tiempo(op: Operacion, eventos: list[EventoBitacora]) -> VisualL
     return VisualLineaTiempo(operacion_id=op.id, pasos=pasos)
 
 
+def nombre_bolsillo(alcancia: str) -> str | None:
+    """Nombre del bolsillo de esa alcancía según las reglas vigentes (None si ya no es de un bolsillo)."""
+    try:
+        bolsillo = obtener_reglas().ingresos.bolsillo_de_alcancia(alcancia)
+    except Exception:  # noqa: BLE001 — una explicación nunca falla por las reglas
+        return None
+    return bolsillo.nombre if bolsillo else None
+
+
+def _etiqueta(op: Operacion) -> str:
+    if op.tipo == TipoOperacion.AHORRO_RENDIMIENTO and (nombre := nombre_bolsillo(op.destino)):
+        return nombre
+    return ETIQUETAS[op.tipo]
+
+
 def visual_reparto(ingreso: Ingreso, operaciones: list[Operacion]) -> VisualReparto:
     del_ingreso = sorted((op for op in operaciones if op.ingreso_id == ingreso.id and op.tipo in ORDEN_REPARTO),
                          key=lambda op: ORDEN_REPARTO.index(op.tipo))
-    partes = [Parte(operacion_id=op.id, tipo=op.tipo, etiqueta=ETIQUETAS[op.tipo], monto=op.monto,
+    partes = [Parte(operacion_id=op.id, tipo=op.tipo, etiqueta=_etiqueta(op), monto=op.monto,
                     moneda=op.moneda, estado=op.estado)
               for op in del_ingreso
               if op.estado not in (EstadoOperacion.BLOQUEADA, EstadoOperacion.RECHAZADA, EstadoOperacion.FALLIDA)]
@@ -357,9 +375,11 @@ def _accion(op: Operacion, ingreso: Ingreso | None) -> str:
     monto = f"{_num(op.monto)} {op.moneda.value}"
     pct = _pct(op.monto, ingreso.monto) if ingreso else None
     del_ingreso = f" ({_num(pct)}% de tu ingreso)" if pct is not None else ""
+    bolsillo = nombre_bolsillo(op.destino) if op.tipo == TipoOperacion.AHORRO_RENDIMIENTO else None
     return {
         TipoOperacion.SEPARAR_IMPUESTOS: f"apartar {monto} para impuestos{del_ingreso}",
-        TipoOperacion.AHORRO_RENDIMIENTO: f"mandar {monto} a tu ahorro con rendimiento{del_ingreso}",
+        TipoOperacion.AHORRO_RENDIMIENTO: (f"guardar {monto} en tu bolsillo «{bolsillo}»{del_ingreso}" if bolsillo
+                                           else f"guardar {monto} en tus bolsillos{del_ingreso}"),
         TipoOperacion.CONVERSION: f"convertir {monto} a {op.moneda_destino.value if op.moneda_destino else 'moneda local'} "
                                   "para tus gastos fijos",
         TipoOperacion.PAGO: f"pagar {monto} de {_comercio(op.destino)}",

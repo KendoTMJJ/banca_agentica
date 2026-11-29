@@ -92,8 +92,6 @@
   gap: 18px;
   padding: var(--space-20) var(--space-24);
   background: var(--surface-vidrio);
-  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
-  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
   border: 1px solid var(--line-panel);
   border-radius: 24px;
   min-width: 0;

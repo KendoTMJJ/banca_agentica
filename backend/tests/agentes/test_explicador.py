@@ -106,7 +106,7 @@ def test_explicacion_completa_de_un_ingreso(ingreso, operacion):
 def test_reparto_suma_lo_apartado_y_deja_el_resto(ingreso, operacion):
     impuestos, ahorro, conversion, alquiler = ingreso_completo(operacion)
     reparto = ex.visual_reparto(ingreso, [impuestos, ahorro, conversion, alquiler])
-    assert [p.etiqueta for p in reparto.partes] == ["Impuestos", "Ahorro", "A moneda local"]
+    assert [p.etiqueta for p in reparto.partes] == ["Impuestos", "Bolsillos", "A moneda local"]
     assert [p.monto for p in reparto.partes] == [Decimal("200.00"), Decimal("150.00"), Decimal("282.61")]
     assert reparto.resto == Decimal("367.39") and reparto.total == Decimal("1000.00")
 
@@ -252,7 +252,7 @@ def test_el_titulo_limpia_el_nombre_del_cliente(ingreso):
 def test_explicar_una_operacion(ingreso, operacion):
     _, ahorro, *_ = ingreso_completo(operacion)
     e = explicar_operacion(ahorro, ingreso, con_ia=False, belo=BeloCotiza())
-    assert e.titulo == "Ahorro: 150 USD"
+    assert e.titulo == "Bolsillos: 150 USD"
     assert [v.tipo for v in e.visuales] == ["decision", "linea_tiempo", "cambios_por_cuenta"]
     assert e.resumen == e.frases[ahorro.id]
 

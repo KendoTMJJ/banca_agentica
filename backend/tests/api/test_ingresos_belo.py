@@ -70,7 +70,7 @@ def test_lo_que_no_es_un_deposito_acreditado_no_cuenta(mov):
     assert revisar_ingresos(BeloReal([mov]), flujo).nuevos == [] and flujo.eventos == []
 
 
-@pytest.mark.parametrize("mov", [deposito("tx-5", moneda="ARS"), deposito("tx-6", moneda=None),
+@pytest.mark.parametrize("mov", [deposito("tx-5", moneda="EUR"), deposito("tx-6", moneda=None),
                                  deposito("tx-7", monto="0.001")])
 def test_entrantes_en_otra_moneda_o_sin_monto_se_ignoran(mov):
     assert revisar_ingresos(BeloReal([mov]), Flujo()).ignorados == 1
@@ -197,7 +197,7 @@ def test_el_ingreso_de_la_demo_pasa_por_la_deteccion_de_depositos(con_simulador)
     ingreso = obtener_ingreso(r.json()["ingreso_id"])
     assert ingreso.referencia_externa == belo.obtener_movimientos()[0]["id"]
     assert cliente.post("/ingresos/revisar").json()["nuevos"] == []        # no se registra dos veces
-    assert cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "10", "moneda": "ARS"}).status_code == 400
+    assert cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "10", "moneda": "BTC"}).status_code == 422
 
 
 def test_la_persona_aprueba_en_belo_y_mueve_a_la_alcancia(con_simulador):

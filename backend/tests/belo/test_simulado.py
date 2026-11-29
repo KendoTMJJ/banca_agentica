@@ -55,7 +55,7 @@ def test_saldos_rendimientos_y_alcancias_de_la_semilla(belo):
     assert saldos["USD"] == ("cuenta_usd", "150.00") and saldos["ARS"] == ("cuenta_ars", "80000.00")
     assert set(saldos) == {"USD", "USDC", "ARS", "BRL", "MXN", "CLP", "COP", "BOB", "PEN"}
     assert belo.obtener_rendimientos()["ARS"] == "35.00%"
-    assert {a["nombre"] for a in belo.obtener_alcancias()} == {"Impuestos", "Ahorro"}
+    assert {a["nombre"] for a in belo.obtener_alcancias()} == {"Impuestos", "Ahorro", "Viaje", "Inversión"}
     assert belo.obtener_alcancias("ARS") == []
 
 

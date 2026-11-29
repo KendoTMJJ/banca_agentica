@@ -372,7 +372,8 @@ def test_ingreso_invalido_da_422_y_no_mueve_saldos(entorno, monto):
     assert belo.usd == Decimal("150.00") and flujo.eventos == []
 
 
-def test_ingreso_en_moneda_no_soportada_da_400_sin_registrar(entorno):
+def test_ingreso_en_moneda_no_soportada_da_400_sin_registrar(entorno, monkeypatch):
+    monkeypatch.setenv("BELO_MONEDAS_INGRESO", "USD")   # el equipo limitó los cobros a dólares
     cliente, belo, flujo = entorno
     r = cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "1000", "moneda": "ARS"})
     assert r.status_code == 400

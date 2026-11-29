@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from decimal import Decimal, InvalidOperation
 
 from backend import config
@@ -41,6 +42,8 @@ TIPOS = {"deposit": "deposito", "swap": "conversion", "transfer": "transferencia
 ESTADOS = {"awaiting_approval": "esperando_aprobacion", "pending": "procesando",
            "success": "completada", "failed": "fallida"}
 APROBACIONES = {"awaiting": "esperando", "approved": "aprobada", "rejected": "rechazada", "expired": "vencida"}
+# Lecturas que varias pantallas piden a la vez (se reutilizan unos segundos).
+LECTURAS_CACHEADAS = frozenset({"belo_get_balances", "belo_list_vaults", "belo_list_transactions"})
 HERRAMIENTA_CONFIRMAR = {"conversion": "belo_confirm_swap", "transferencia": "belo_confirm_transfer"}
 
 
@@ -106,6 +109,8 @@ def normalizar_transaccion(crudo: dict) -> dict:
         "monto": str(abs(monto)) if monto is not None else None,   # texto, como toda la interfaz
         "fecha": _primero(datos.get("createdAt"), datos.get("date"), datos.get("created_at")),
         "contraparte": contraparte.get("name"),
+        # Identificador fijo de quien paga, cuando es otro usuario de Belo (sirve para conciliar).
+        "contraparte_belotag": contraparte.get("belotag"),
         "destino": metadatos.get("address"),
         "entrante": tipo_belo == "deposit" or direccion in {"in", "incoming", "credit", "received"},
     }
@@ -124,6 +129,10 @@ class ClienteBeloMCP:
         self._tarea_sesion: asyncio.Task | None = None
         self._cerrar_evento: asyncio.Event | None = None
         self._candado = threading.Lock()
+        self._candado_sesion: asyncio.Lock | None = None   # se crea dentro del loop de la sesión
+        # Lecturas recientes: varias pantallas piden lo mismo a la vez; Belo se consulta una vez.
+        self._cache: dict[tuple[str, str], tuple[float, object]] = {}
+        self._candado_cache = threading.Lock()
 
     # ---------------------------------------------------------------- la sesión, en su propio hilo
 
@@ -149,12 +158,17 @@ class ClienteBeloMCP:
                 log.debug("La sesión con Belo no cerró limpia (%s)", type(error).__name__)
 
     async def _obtener_sesion(self):
-        if self._sesion is None:
-            lista = asyncio.get_running_loop().create_future()
-            self._cerrar_evento = asyncio.Event()
-            self._tarea_sesion = asyncio.create_task(self._mantener_sesion(lista, self._cerrar_evento))
-            self._sesion = await lista
-        return self._sesion
+        """La sesión abierta, o la abre. Con candado: si llegan varias llamadas juntas sin sesión,
+        se abre UNA (antes cada una abría la suya, una pisaba a la otra y alguna fallaba con 503)."""
+        if self._candado_sesion is None:
+            self._candado_sesion = asyncio.Lock()
+        async with self._candado_sesion:
+            if self._sesion is None:
+                lista = asyncio.get_running_loop().create_future()
+                self._cerrar_evento = asyncio.Event()
+                self._tarea_sesion = asyncio.create_task(self._mantener_sesion(lista, self._cerrar_evento))
+                self._sesion = await lista
+            return self._sesion
 
     async def _cerrar_sesion(self) -> None:
         tarea, evento = self._tarea_sesion, self._cerrar_evento
@@ -169,6 +183,8 @@ class ClienteBeloMCP:
 
     def cerrar(self) -> None:
         """Cierra la sesión con Belo y su hilo (al terminar un script o al apagar la API)."""
+        with self._candado_cache:
+            self._cache.clear()
         loop = self._loop
         if loop is None:
             return
@@ -197,6 +213,29 @@ class ClienteBeloMCP:
         return _contenido(resultado)
 
     def _llamar(self, herramienta: str, argumentos: dict | None = None, escritura: bool = False):
+        """Llama a una herramienta de Belo. Las lecturas de saldos, alcancías y movimientos se
+        reutilizan unos segundos (BELO_CACHE_LECTURAS_SEGUNDOS); cualquier escritura las borra, así
+        que nada decide con un saldo de antes de mover plata."""
+        if escritura:
+            with self._candado_cache:
+                self._cache.clear()
+            return self._llamar_belo(herramienta, argumentos, escritura)
+        if herramienta not in LECTURAS_CACHEADAS:
+            return self._llamar_belo(herramienta, argumentos, escritura)
+        clave = (herramienta, json.dumps(argumentos or {}, sort_keys=True))
+        ahora = time.monotonic()
+        with self._candado_cache:
+            guardado = self._cache.get(clave)
+            if guardado and guardado[0] > ahora:
+                return guardado[1]
+        valor = self._llamar_belo(herramienta, argumentos, escritura)
+        segundos = config.belo_cache_lecturas_segundos()
+        if segundos > 0:
+            with self._candado_cache:
+                self._cache[clave] = (time.monotonic() + segundos, valor)
+        return valor
+
+    def _llamar_belo(self, herramienta: str, argumentos: dict | None = None, escritura: bool = False):
         if self._exigir_login and not ARCHIVO_TOKENS.exists():
             raise ErrorBeloNoDisponible(
                 "Belo no está conectado: ejecuta 'uv run python -m backend.belo.mcp_conexion' e inicia sesión")

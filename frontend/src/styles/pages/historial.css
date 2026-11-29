@@ -25,8 +25,6 @@
   border-radius: 24px;
   border: 1px solid var(--borde-espera);
   background: var(--surface-vidrio);
-  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque));
-  backdrop-filter: blur(var(--vidrio-desenfoque));
 }
 
 .historial__pendientes-titulo {
@@ -110,8 +108,6 @@
   padding: 22px 26px;
   border-radius: var(--radio-panel);
   background: var(--surface-vidrio);
-  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
-  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
 }
 
 .historial__cabecera {
@@ -366,8 +362,6 @@
   border-radius: 20px;
   border: 1px solid var(--line-panel);
   background: var(--surface-vidrio);
-  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque));
-  backdrop-filter: blur(var(--vidrio-desenfoque));
   transition: border-color 260ms ease, box-shadow 320ms ease;
 }
 

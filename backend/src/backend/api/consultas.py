@@ -37,16 +37,19 @@ class AlcanciaVista(BaseModel):
     saldo: str | None = None
     rendimiento: str | None = None
     uso: Literal["impuestos", "ahorro"] | None = None   # para qué la usa el mandato, si la usa
+    bolsillo: str | None = None   # nombre del bolsillo que la usa (uso "ahorro")
 
 
 @router.get("/alcancias", response_model=list[AlcanciaVista])
 def alcancias(belo: BeloDep):
     """Las alcancías de Belo (para elegir en el mandato), marcando cuáles usa. 503 si Belo no responde."""
     ingresos = obtener_reglas().ingresos
-    usos = {ingresos.alcancia_impuestos: "impuestos", ingresos.alcancia_ahorro: "ahorro"}
+    usos = {ingresos.alcancia_impuestos: "impuestos"} | {b.alcancia: "ahorro" for b in ingresos.bolsillos}
+    bolsillos = {b.alcancia: b.nombre for b in ingresos.bolsillos}
     return [AlcanciaVista(id=str(a.get("id")), nombre=a.get("nombre"), moneda=a.get("moneda"),
                           saldo=None if a.get("saldo") is None else str(a.get("saldo")),
-                          rendimiento=a.get("rendimiento"), uso=usos.get(str(a.get("id"))))
+                          rendimiento=a.get("rendimiento"), uso=usos.get(str(a.get("id"))),
+                          bolsillo=bolsillos.get(str(a.get("id"))))
             for a in belo.obtener_alcancias()]
 
 

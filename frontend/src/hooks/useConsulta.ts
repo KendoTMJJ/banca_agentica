@@ -36,8 +36,18 @@ export function useConsulta<T>(pedir: () => Promise<T>, cadaMs?: number, mensaje
   useEffect(() => {
     void recargar();
     if (!cadaMs) return;
-    const id = window.setInterval(() => void recargar(), cadaMs);
-    return () => window.clearInterval(id);
+    // Con la pestaña en segundo plano no se consulta; al volver, se refresca enseguida.
+    const id = window.setInterval(() => {
+      if (!document.hidden) void recargar();
+    }, cadaMs);
+    const alVolver = () => {
+      if (!document.hidden) void recargar();
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
   }, [recargar, cadaMs]);
 
   return { datos, error, cargando, recargar };
