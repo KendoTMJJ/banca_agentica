@@ -665,7 +665,7 @@ def test_acepta_ceros_de_mas_sin_cambiar_el_valor():
 
 
 @pytest.mark.parametrize("cambios", [
-    {"moneda": "ARS"},
+    {"moneda": "BTC"},   # cripto: no es una moneda del mandato
     {"tipo": "cobro_tarjeta"},
     {"ingreso_id": ""},
     {"ingreso_id": "ing 1; DROP TABLE"},
@@ -677,7 +677,7 @@ def test_rechaza_eventos_invalidos(cambios):
 
 def test_la_cuenta_del_ingreso_sale_de_su_moneda():
     assert cuenta_de_ingreso(Moneda.USD) == "cuenta_usd"
-    assert cuenta_de_ingreso(Moneda.ARS) is None  # no es una moneda de ingreso
+    assert cuenta_de_ingreso(Moneda.COP) == "cuenta_cop"   # todas las monedas de Belo son de ingreso
     assert evento_puro().cuenta == "cuenta_usd"
 
 

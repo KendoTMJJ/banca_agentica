@@ -27,4 +27,38 @@ api.interceptors.response.use((respuesta) => {
   return respuesta;
 });
 
+// ─── Consultas compartidas ───────────────────────────────────────────────────────────────────
+// Varias pantallas (la barra, el resumen, la bandeja) piden lo mismo cada pocos segundos. Dos GET
+// iguales que salen juntos comparten una sola llamada, y una respuesta se reutiliza un instante.
+// Cualquier POST/PUT/DELETE borra lo guardado: después de aprobar algo, todo se lee de nuevo.
+
+const VIGENCIA_MS = 2000;
+const enCurso = new Map<string, Promise<unknown>>();
+const recientes = new Map<string, { hasta: number; respuesta: unknown }>();
+
+api.interceptors.request.use((config) => {
+  if ((config.method ?? "get").toLowerCase() !== "get") {
+    recientes.clear();
+  }
+  return config;
+});
+
+const getOriginal = api.get.bind(api);
+
+api.get = ((url: string, config?: Parameters<typeof getOriginal>[1]) => {
+  const clave = `${url}?${JSON.stringify(config?.params ?? {})}`;
+  const guardada = recientes.get(clave);
+  if (guardada && guardada.hasta > Date.now()) return Promise.resolve(guardada.respuesta);
+  const pendiente = enCurso.get(clave);
+  if (pendiente) return pendiente;
+  const pedido = getOriginal(url, config)
+    .then((respuesta) => {
+      recientes.set(clave, { hasta: Date.now() + VIGENCIA_MS, respuesta });
+      return respuesta;
+    })
+    .finally(() => enCurso.delete(clave));
+  enCurso.set(clave, pedido);
+  return pedido;
+}) as typeof api.get;
+
 export default api;

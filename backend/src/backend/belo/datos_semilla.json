@@ -24,7 +24,9 @@
   },
   "alcancias": {
     "1": { "nombre": "Impuestos", "moneda": "USD", "saldo": "0.00", "rendimiento": "5.00%" },
-    "2": { "nombre": "Ahorro", "moneda": "USD", "saldo": "500.00", "rendimiento": "5.00%" }
+    "2": { "nombre": "Ahorro", "moneda": "USD", "saldo": "500.00", "rendimiento": "5.00%" },
+    "3": { "nombre": "Viaje", "moneda": "USD", "saldo": "300.00", "rendimiento": "5.00%" },
+    "4": { "nombre": "Inversión", "moneda": "USD", "saldo": "0.00", "rendimiento": "5.00%" }
   },
   "transacciones": {}
 }

@@ -4,9 +4,10 @@ Todo el equipo importa desde aquí: agentes, núcleo, API y pruebas.
 Cambiar este archivo es cambiar un contrato: avisar al equipo.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -165,14 +166,17 @@ def transicion_valida(desde: EstadoOperacion, hacia: EstadoOperacion) -> bool:
 TIPOS_POR_INGRESO = {"separar_impuestos", "ahorro_rendimiento", "conversion"}
 
 
-def clave_de_intencion(tipo: str, op_id: str, ingreso_id: str | None = None) -> str:
+def clave_de_intencion(tipo: str, op_id: str, ingreso_id: str | None = None, destino: str | None = None) -> str:
     """Clave que identifica "la misma intención".
 
-    - Impuestos, ahorro y conversión de un ingreso: <tipo>_<ingreso_id> (una por ingreso).
+    - Impuestos y conversión de un ingreso: <tipo>_<ingreso_id> (una por ingreso).
+    - Ahorro de un ingreso: <tipo>_<ingreso_id>_<alcancía> (una por bolsillo y por ingreso).
     - Todo lo demás (pagos, congelar tarjeta): <tipo>_<id> (una por propuesta).
     """
     tipo = getattr(tipo, "value", tipo)
     if tipo in TIPOS_POR_INGRESO and ingreso_id:
+        if tipo == "ahorro_rendimiento" and destino:
+            return f"{tipo}_{ingreso_id}_{destino}"
         return f"{tipo}_{ingreso_id}"
     return f"{tipo}_{op_id}"
 
@@ -213,7 +217,7 @@ class Operacion(BaseModel):
         # La clave se genera UNA sola vez, al crear la propuesta.
         if not self.clave_idempotencia:
             self.clave_idempotencia = clave_de_intencion(
-                self.tipo, self.id, self.ingreso_id)
+                self.tipo, self.id, self.ingreso_id, self.destino)
 
     def payload(self) -> dict:
         """Campos que definen la operación (para el hash de idempotencia)."""
@@ -256,33 +260,94 @@ class MontoConMoneda(BaseModel):
 CAMPOS_OBSOLETOS_INGRESOS = frozenset({"destino_ahorro", "ahorro_minimo", "ahorro_maximo", "porcentaje_ahorro"})
 
 
-class ReglasIngresos(BaseModel):
-    """Impuestos: obligación, valor exacto del mandato.
+MAX_BOLSILLOS = 6
 
-    El ahorro NO es un porcentaje fijo: después de los gastos fijos, el agente de reparto propone
-    cuánto del sobrante va a la alcancía de ahorro y la persona lo aprueba, lo ajusta o lo rechaza.
+
+def _slug(texto: str) -> str:
+    """'Viaje a Cartagena' → 'viaje-a-cartagena' (id estable de un bolsillo)."""
+    import unicodedata
+    plano = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return "-".join("".join(c if c.isalnum() else " " for c in plano.lower()).split())[:40] or "bolsillo"
+
+
+class Bolsillo(BaseModel):
+    """Una meta de la persona ("Viaje a Cartagena", "Invertir", "Fondo de emergencia"), ligada a una
+    alcancía de Belo. En cada cobro, el agente de reparto recomienda cuánto poner en cada bolsillo
+    con lo que sobra después de los gastos fijos; la persona decide."""
+
+    id: str = Field(default="", max_length=40)
+    nombre: str = Field(min_length=1, max_length=40)
+    alcancia: str = Field(min_length=1, max_length=64)   # id de la alcancía de Belo
+    meta_monto: Decimal | None = Field(default=None, gt=0)
+    meta_moneda: Moneda | None = None                     # None: la moneda de la alcancía
+    meta_fecha: date | None = None
+    importancia: Literal["alta", "media", "baja"] = "media"
+
+    @field_validator("nombre", "alcancia")
+    @classmethod
+    def _sin_espacios(cls, valor: str) -> str:
+        valor = " ".join(valor.split())
+        if not valor:
+            raise ValueError("No puede quedar vacío")
+        return valor
+
+    @field_validator("meta_monto")
+    @classmethod
+    def _meta_valida(cls, valor: Decimal | None) -> Decimal | None:
+        return validar_monto(valor) if valor is not None else None
+
+    @model_validator(mode="after")
+    def _con_id(self):
+        if not self.id:
+            self.id = _slug(self.nombre)
+        return self
+
+
+def _bolsillos_por_defecto() -> list[Bolsillo]:
+    return [Bolsillo(id="ahorro", nombre="Ahorro", alcancia="2")]
+
+
+class ReglasIngresos(BaseModel):
+    """Impuestos: obligación, valor exacto del mandato. Se apartan primero, siempre.
+
+    Bolsillos: las metas de la persona. Nada fijo: después de los gastos fijos, el agente de reparto
+    recomienda cuánto de lo que sobra va a cada bolsillo (mirando metas, importancia y cómo viene el
+    mes) y la persona lo aprueba, lo ajusta o lo rechaza.
     """
 
     porcentaje_impuestos: Decimal = Field(default=Decimal(20), ge=0, le=100)
-    # Ids de las alcancías de Belo a las que van los impuestos y el ahorro (las elige la persona;
-    # las de la demo son las del simulador). La plata la mueve ella: el MCP no puede.
+    # Id de la alcancía de Belo de los impuestos (la elige la persona; la de la demo es la del
+    # simulador). La plata la mueve ella: el MCP no puede.
     alcancia_impuestos: str = Field(default="1", min_length=1, max_length=64)
-    alcancia_ahorro: str = Field(default="2", min_length=1, max_length=64)
+    bolsillos: list[Bolsillo] = Field(default_factory=_bolsillos_por_defecto, max_length=MAX_BOLSILLOS)
 
     @model_validator(mode="before")
     @classmethod
     def _formato_anterior(cls, datos):
-        """Reglas guardadas con campos que ya no existen: se descartan (ver CAMPOS_OBSOLETOS_INGRESOS)."""
+        """Reglas guardadas antes: se descartan campos que ya no existen y la vieja "alcancía de
+        ahorro" pasa a ser un bolsillo "Ahorro" (nadie pierde lo que configuró)."""
         if not isinstance(datos, dict):
             return datos
-        return {k: v for k, v in datos.items() if k not in CAMPOS_OBSOLETOS_INGRESOS}
+        datos = {k: v for k, v in datos.items() if k not in CAMPOS_OBSOLETOS_INGRESOS}
+        vieja = datos.pop("alcancia_ahorro", None)
+        if "bolsillos" not in datos and vieja:
+            datos["bolsillos"] = [{"id": "ahorro", "nombre": "Ahorro", "alcancia": vieja}]
+        return datos
 
     @property
-    def destino_ahorro(self) -> str:
-        """OBSOLETO (alias temporal de ``alcancia_ahorro``) para el código que todavía lo lee."""
+    def alcancia_ahorro(self) -> str | None:
+        """OBSOLETO: la alcancía del primer bolsillo, para el código que todavía la lee."""
+        return self.bolsillos[0].alcancia if self.bolsillos else None
+
+    @property
+    def destino_ahorro(self) -> str | None:
+        """OBSOLETO (alias de ``alcancia_ahorro``)."""
         return self.alcancia_ahorro
 
-    @field_validator("alcancia_impuestos", "alcancia_ahorro")
+    def bolsillo_de_alcancia(self, alcancia: str) -> "Bolsillo | None":
+        return next((b for b in self.bolsillos if b.alcancia == alcancia), None)
+
+    @field_validator("alcancia_impuestos")
     @classmethod
     def _id_de_alcancia(cls, valor: str) -> str:
         valor = valor.strip()
@@ -292,8 +357,16 @@ class ReglasIngresos(BaseModel):
 
     @model_validator(mode="after")
     def _alcancias_distintas(self):
-        if self.alcancia_impuestos == self.alcancia_ahorro:
-            raise ValueError("Los impuestos y el ahorro tienen que ir a alcancías distintas")
+        alcancias = [self.alcancia_impuestos] + [b.alcancia for b in self.bolsillos]
+        if len(alcancias) != len(set(alcancias)):
+            raise ValueError("Cada bolsillo va a una alcancía distinta, y distinta de la de impuestos")
+        # Ids únicos (dos bolsillos con el mismo nombre se numeran)
+        vistos: set[str] = set()
+        for b in self.bolsillos:
+            base, n = b.id, 2
+            while b.id in vistos:
+                b.id, n = f"{base}-{n}", n + 1
+            vistos.add(b.id)
         return self
 
 

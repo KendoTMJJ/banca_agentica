@@ -28,7 +28,8 @@ type Conexion = { texto: string; clase: string; tasa?: string };
 
 const Navbar = () => {
   // Lo que necesita a la persona: aprobar, confirmar en belo o mover a la alcancía.
-  const operaciones = useConsulta(() => operacionesService.listar(undefined, 200), 5000);
+  // Para el contador alcanza con cada 10 s: la página abierta ya refresca más seguido.
+  const operaciones = useConsulta(() => operacionesService.listar(undefined, 200), 10000);
   const cotizaciones = useConsulta(() => cuentaService.cotizaciones(), 60000);
   // La propuesta de reparto del sobrante también espera a la persona.
   const repartos = useConsulta(flujosService.repartosPendientes, 10000);

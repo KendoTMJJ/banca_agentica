@@ -22,7 +22,7 @@ Belo no permite), la operación NO se toca: sigue ``aprobada``, queda un aviso y
 al reanudar el flujo. Se verifica ANTES de entrar al núcleo; si no, quedaría a medio ejecutar.
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_UP, Decimal, InvalidOperation
 
 from backend.agentes.avisos import registrar_avisos
 from backend.belo import ErrorBeloNoDisponible, ErrorBeloRechazo
@@ -55,12 +55,36 @@ def destino_del_pago(op: Operacion) -> tuple[str, str]:
 
 
 def buscar_alcancia(op: Operacion, belo) -> dict:
-    """La alcancía destino (``op.destino`` es su id en Belo), con su saldo actual."""
-    alcancias = belo.obtener_alcancias(op.moneda.value)
+    """La alcancía destino (``op.destino`` es su id en Belo), con su saldo actual. Puede estar en
+    otra moneda que la operación (p. ej. impuestos de un cobro en USD a una alcancía en COP)."""
+    alcancias = belo.obtener_alcancias()
     alcancia = next((a for a in alcancias if str(a.get("id")) == op.destino), None)
     if alcancia is None:
-        raise NoSePuedeEjecutar(f"no encontré la alcancía '{op.destino}' en {op.moneda.value}")
+        raise NoSePuedeEjecutar(f"no encontré la alcancía '{op.destino}' en tu cuenta de Belo")
     return alcancia
+
+
+SIN_DECIMALES = {"CLP", "COP"}   # en Belo, pesos chilenos y colombianos van sin decimales
+
+
+def monto_en_moneda(monto: Decimal, de: str, a: str, belo) -> Decimal | None:
+    """``monto`` de ``de`` expresado en ``a`` con la cotización de Belo (redondeado hacia arriba:
+    nunca se le pide a la persona menos de lo que corresponde). None si no hay cómo cotizarlo:
+    Belo cotiza dólar ↔ moneda local, no entre dos monedas locales."""
+    dolares = {"USD", "USDC"}
+    if de == a or (de in dolares and a in dolares):
+        valor = monto
+    else:
+        try:
+            if de in dolares:
+                valor = monto * Decimal(str(belo.obtener_cotizacion("USD", a)["tasa"]))
+            elif a in dolares:
+                valor = monto / Decimal(str(belo.obtener_cotizacion("USD", de)["tasa"]))
+            else:
+                return None
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return None
+    return valor.quantize(Decimal(1) if a in SIN_DECIMALES else Decimal("0.01"), rounding=ROUND_UP)
 
 
 def _mismo_monto(texto, esperado: Decimal) -> bool:
@@ -110,23 +134,45 @@ def _ejecutar_con_cotizacion(op: Operacion, belo) -> Operacion:
     )
 
 
-def instruccion_alcancia(op: Operacion, alcancia: dict) -> dict:
-    """Lo que la persona tiene que hacer en la app de Belo, y con qué saldo se compara después."""
+def instruccion_alcancia(op: Operacion, alcancia: dict, monto_alcancia: Decimal | None = None) -> dict:
+    """Lo que la persona tiene que hacer en la app de Belo, y con qué saldo se compara después.
+
+    Si la alcancía es en otra moneda, ``monto_alcancia`` es lo que tiene que mover en ESA moneda
+    (el verificador compara contra eso) y el texto dice a cuánto equivale.
+    """
     nombre = alcancia.get("nombre") or op.destino
-    return {
+    moneda_alcancia = alcancia.get("moneda") or op.moneda.value
+    if monto_alcancia is None or moneda_alcancia == op.moneda.value:
+        monto, moneda = op.monto, op.moneda.value
+        texto = f"Mové {op.monto} {op.moneda.value} a tu alcancía «{nombre}»."
+    else:
+        monto, moneda = monto_alcancia, moneda_alcancia
+        texto = f"Mové {monto_alcancia} {moneda_alcancia} (≈ {op.monto} {op.moneda.value}) a tu alcancía «{nombre}»."
+    instruccion = {
         "accion": "mover_a_alcancia",
         "alcancia_id": op.destino,
         "alcancia_nombre": nombre,
-        "monto": str(op.monto),
-        "moneda": op.moneda.value,
+        "monto": str(monto),
+        "moneda": moneda,
         "saldo_antes": str(alcancia.get("saldo", "0")),
-        "texto": f"Mové {op.monto} {op.moneda.value} a tu alcancía «{nombre}».",
+        "texto": texto,
     }
+    if moneda != op.moneda.value:
+        instruccion["monto_original"], instruccion["moneda_original"] = str(op.monto), op.moneda.value
+    return instruccion
 
 
 def _ejecutar_a_alcancia(op: Operacion, belo) -> Operacion:
     alcancia = buscar_alcancia(op, belo)   # lectura: si Belo no responde, la op no se toca
-    return esperar_a_la_persona(op.id, instruccion_alcancia(op, alcancia))
+    moneda_alcancia = alcancia.get("moneda") or op.moneda.value
+    monto_alcancia = None
+    if moneda_alcancia != op.moneda.value:
+        monto_alcancia = monto_en_moneda(op.monto, op.moneda.value, moneda_alcancia, belo)
+        if monto_alcancia is None:
+            raise NoSePuedeEjecutar(
+                f"la alcancía «{alcancia.get('nombre') or op.destino}» es en {moneda_alcancia} y no tengo cotización "
+                f"{op.moneda.value}-{moneda_alcancia}")
+    return esperar_a_la_persona(op.id, instruccion_alcancia(op, alcancia, monto_alcancia))
 
 
 # ---------------------------------------------------------------- nodo

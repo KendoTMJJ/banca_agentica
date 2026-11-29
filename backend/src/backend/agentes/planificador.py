@@ -37,7 +37,6 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.agentes.ingresos import (
-    CUENTA_INGRESOS,
     EventoIngreso,
     LectorBelo,
     _calcular_tope,
@@ -59,12 +58,14 @@ from backend.core.historial import (
     panorama_del_mes,
 )
 from backend.core.modelos import (
+    MONEDAS_DOLAR,
     TIPOS_POR_INGRESO,
     Moneda,
     Reglas,
     Saldo,
     calcular_porcentaje,
     clave_de_intencion,
+    cuenta_operativa,
 )
 from backend.core.operaciones import obtener_por_clave
 from backend.core.reglas import comercios_pagados_en_mes, obtener_reglas
@@ -136,13 +137,15 @@ def _gastos_pendientes(reglas: Reglas, pagados: set[str]) -> list:
 
 
 def _usd_libre(evento, saldos, limites, pendientes, conversion: Decimal | None = None) -> Decimal | None:
-    """USD que quedan en cuenta_usd tras lo comprometido, impuestos, conversión y gastos en USD."""
-    saldo_usd = _disponible(saldos, CUENTA_INGRESOS, Moneda.USD)
+    """Lo que queda en la cuenta del ingreso (en su moneda) tras lo comprometido, impuestos,
+    conversión y gastos fijos en esa moneda. El nombre viene de cuando solo había ingresos en USD."""
+    moneda = evento.moneda
+    saldo_usd = _disponible(saldos, cuenta_operativa(moneda), moneda)
     if saldo_usd is None:
         return None
     if conversion is None:
         conversion = limites.tope_conversion_usd or Decimal(0)
-    gastos_usd = sum((g.monto for g in pendientes if g.moneda == Moneda.USD), Decimal(0))
+    gastos_usd = sum((g.monto for g in pendientes if g.moneda == moneda), Decimal(0))
     impuestos = calcular_porcentaje(evento.monto, limites.impuestos)
     return saldo_usd - limites.salidas_en_curso_usd - impuestos - conversion - gastos_usd
 
@@ -430,7 +433,9 @@ def planificar_ingreso(estado: dict, config: RunnableConfig, llm: Any) -> dict:
     # aquí se descartan para no repetirlos.
     lectura: list[str] = []
     saldos = _leer_saldos(belo, lectura)
-    tope, tasa, salidas_usd = _calcular_tope(belo, reglas, saldos, lectura)
+    convertible = evento.moneda in MONEDAS_DOLAR and evento.moneda != reglas.moneda_local
+    tope, tasa, salidas_usd = (_calcular_tope(belo, reglas, saldos, lectura, evento.moneda) if convertible
+                               else (None, None, Decimal(0)))
     limites = limites_del_mandato(reglas, tope, tasa, salidas_usd)
 
     plan = planificar(evento, reglas, saldos, limites, pendientes, llm, avisos, panorama)

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from backend import config
 from backend.belo import ErrorBeloNoDisponible
-from backend.core.conciliaciones import clientes_por_movimiento
+from backend.core.conciliaciones import clientes_por_movimiento, todos_los_belotags
 from backend.core.idempotencia import gestor_idempotencia
 from backend.core.ingresos import SIN_NOMBRE
 from backend.core.modelos import Reglas, TipoOperacion, ahora
@@ -125,10 +125,13 @@ def obtener_historial(belo, hoy: datetime | None = None, meses: int = MESES_DE_H
     belo_respondio = True
     try:
         reales = belo.obtener_movimientos(desde=desde.isoformat(), limite=100)
-        conciliados = clientes_por_movimiento()   # Belo no dice quién pagó: lo confirmó la persona
-        movimientos.extend({**m, "origen": "belo", **({"contraparte": conciliados[str(m.get("id"))]}
-                                                      if str(m.get("id")) in conciliados else {})}
-                           for m in reales if isinstance(m, dict))
+        conciliados = clientes_por_movimiento()   # Belo no dijo quién pagó: lo confirmó la persona
+        por_belotag = todos_los_belotags()        # el mismo cliente, siempre con el mismo nombre
+        for m in reales:
+            if not isinstance(m, dict):
+                continue
+            nombre = conciliados.get(str(m.get("id"))) or por_belotag.get(m.get("contraparte_belotag") or "")
+            movimientos.append({**m, "origen": "belo", **({"contraparte": nombre} if nombre else {})})
     except (ErrorBeloNoDisponible, OSError, AttributeError):   # AttributeError: un cliente sin movimientos
         belo_respondio = False
     if config.historial_semilla():

@@ -426,13 +426,110 @@
 
 .gastos-tarjetas__agregar:hover .gastos-tarjetas__mas { transform: rotate(90deg); }
 
+/* ==== Bolsillos ==== */
+.bolsillo--c1 { --bolsillo: var(--bolsillo-1); }
+.bolsillo--c2 { --bolsillo: var(--bolsillo-2); }
+.bolsillo--c3 { --bolsillo: var(--bolsillo-3); }
+.bolsillo--c4 { --bolsillo: var(--bolsillo-4); }
+.bolsillo--c5 { --bolsillo: var(--bolsillo-5); }
+.bolsillo--c6 { --bolsillo: var(--bolsillo-6); }
+
+/* El aro se llena con lo que ya hay en la alcancía hacia la meta */
+.bolsillo-aro {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  transition: transform 180ms ease;
+}
+
+.desplegable:hover .bolsillo-aro { transform: scale(1.05); }
+
+.bolsillo-aro__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bolsillo-aro__pista {
+  fill: var(--surface-2);
+  stroke: color-mix(in srgb, var(--bolsillo) 28%, transparent);
+  stroke-width: 3;
+}
+
+.bolsillo-aro__avance {
+  fill: none;
+  stroke: var(--bolsillo);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dasharray 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bolsillo-aro__inicial {
+  position: relative;
+  color: var(--bolsillo);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-destacado);
+}
+
+.bolsillo__importancia--alta { color: var(--hecho); }
+.bolsillo__importancia--baja { color: var(--faint); }
+
+.bolsillo__fecha { color-scheme: dark; }
+
+.bolsillo__rotulo {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  color: var(--faint);
+  letter-spacing: 0;
+}
+
+.bolsillos__vacio {
+  margin: 0;
+  padding: var(--space-16) var(--space-20);
+  border-radius: var(--radio-caja);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.segmentado__opcion:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.segmentado__opcion:disabled:hover { border-color: var(--line-strong); color: var(--muted); }
+
+.gastos-tarjetas__agregar:disabled,
+.gastos-tarjetas__agregar:disabled:hover {
+  border-color: var(--line-strong);
+  color: var(--faint);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.gastos-tarjetas__agregar:disabled .gastos-tarjetas__mas { transform: none; }
+
+.bienvenida__bloques {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
 /* ==== Celular ==== */
 @media (max-width: 640px) {
   .desplegable__cabeza { padding: var(--space-16); gap: var(--space-8); }
   .regla__editor { padding: 0 var(--space-16) var(--space-16); }
   .gasto__editor { grid-template-columns: 1fr; padding: var(--space-8) var(--space-16) var(--space-16); }
   .gasto__cabeza { gap: var(--space-12); }
-  .gasto__inicial { width: 38px; height: 38px; }
+  .gasto__inicial,
+  .bolsillo-aro { width: 38px; height: 38px; }
+  .bolsillo .bolsillo__rotulo,
+  .bolsillo .gasto__prioridad { display: none; }
+  .bolsillo .gasto__monto { font-size: var(--text-boton); }
   .regla__valor { font-size: 22px; }
 }
 
@@ -444,6 +541,8 @@
   .regla__barra,
   .paso-a-paso__boton,
   .gasto__inicial,
+  .bolsillo-aro,
+  .bolsillo-aro__avance,
   .segmentado__opcion,
   .gastos-tarjetas__agregar,
   .gastos-tarjetas__mas {
@@ -458,6 +557,7 @@
 
   .desplegable:not(.desplegable--abierto):hover,
   .desplegable:hover .gasto__inicial,
+  .desplegable:hover .bolsillo-aro,
   .gastos-tarjetas__agregar:hover .gastos-tarjetas__mas {
     transform: none;
   }
