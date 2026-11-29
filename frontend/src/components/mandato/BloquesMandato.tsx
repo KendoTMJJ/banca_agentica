@@ -69,20 +69,24 @@ export const BloqueCobro = ({ reglas, cambiar, alcancias, errorAlcancias }: {
 
       {hayAlcancias ? (
         <>
+          <ElegirAlcancia nombre='alcancia-impuestos' leyenda='¿En qué alcancía de belo van los impuestos?'
+                          valor={r.ingresos.alcancia_impuestos} alcancias={alcancias!}
+                          alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_impuestos = id; })} />
           <div className='campo-mandato'>
-            <ElegirAlcancia nombre='alcancia-impuestos' leyenda='¿En qué alcancía de belo van los impuestos?'
-                            valor={r.ingresos.alcancia_impuestos} alcancias={alcancias!}
-                            alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_impuestos = id; })} />
+            <ElegirAlcancia nombre='alcancia-ahorro' leyenda='¿Y en cuál guardas tu ahorro?'
+                            valor={r.ingresos.alcancia_ahorro} alcancias={alcancias!}
+                            alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_ahorro = id; })} />
             <span className={`campo-mandato__ayuda ${alcanciasRepetidas(r) ? "campo-mandato__ayuda--falta" : ""}`} role='status'>
-              {alcanciasRepetidas(r) ? "Esta alcancía ya la usa uno de tus bolsillos: elige otra para los impuestos."
-                : "Solo para impuestos: tus bolsillos van cada uno a su propia alcancía."}
+              {alcanciasRepetidas(r) ? "Elige dos alcancías distintas: una para impuestos y otra para el ahorro. "
+                : "Tienen que ser distintas. "}
+              El ahorro no es un % fijo: cada mes te propongo cuánto guardar de lo que sobre, y tú decides.
             </span>
           </div>
         </>
       ) : (
         <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>
           {errorAlcancias ? "No pude leer tus alcancías de belo. Vuelve a intentarlo en un momento."
-            : alcancias ? "No tienes alcancías en belo: crea una para impuestos y una por cada bolsillo, y vuelve aquí."
+            : alcancias ? "No tienes alcancías en belo: crea dos en la app (impuestos y ahorro) y vuelve aquí."
             : "Leyendo tus alcancías de belo…"}
         </p>
       )}

@@ -47,7 +47,7 @@ def llega_un_ingreso(cuerpo: IngresoDemo, belo: BeloDep, flujo: FlujoDep):
         raise HTTPException(status_code=501, detail="Con Belo real el ingreso llega como depósito: "
                                                     "deposita en la cuenta y usa POST /ingresos/revisar")
     if cuerpo.moneda.value not in monedas_de_ingreso():
-        raise HTTPException(status_code=400, detail="Esa moneda no cuenta como cobro: revisa BELO_MONEDAS_INGRESO en backend/.env")
+        raise HTTPException(status_code=400, detail="Solo un depósito en dólares (USD o USDC) cuenta como ingreso")
     try:
         id_deposito = belo.simular_deposito(str(cuerpo.monto), cuerpo.moneda.value, cuerpo.cliente)
     except ValueError as error:

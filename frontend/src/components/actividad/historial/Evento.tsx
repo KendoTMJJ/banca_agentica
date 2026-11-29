@@ -6,7 +6,7 @@ import type { Paso } from "../../../interfaces/explicacion/explicacion.interface
 import type { Operacion } from "../../../interfaces/operacion/operacion.interface";
 import type { DestinoPago } from "../../../interfaces/reglas/reglas.interface";
 import { operacionesService } from "../../../services/operaciones.service";
-import { formatearFecha, formatearHora, formatearMonto, formatearMontoCorto, nombreDestino } from "../../../utils/formato";
+import { formatearFecha, formatearHora, formatearMonto, formatearMontoCorto, formatearPorcentaje, nombreDestino } from "../../../utils/formato";
 import { getErrorMessage } from "../../../utils/getErrorMessage";
 import { cotizacionDeBelo, instruccionAlcancia, linkDeBelo, venceEn } from "../../../utils/resultado";
 import { IconoDeEstado } from "../../shared/EstadoBadge";
@@ -305,10 +305,8 @@ const EventoMovimiento = ({ evento: e, abierto, nuevo, alAlternar, alCambiar, si
                   <Bloque titulo='Qué sigue' clase='evento__bloque--sigue'>
                     <div className='evento__accion'>
                       <p className='evento__accion-texto'>
-                        Te sobraron {formatearMonto(e.cobro.propuesta.sobrante, e.cobro.propuesta.moneda)}. Te propuse poner
-                        {" "}{formatearMonto(e.cobro.propuesta.ahorro, e.cobro.propuesta.moneda)} en tus bolsillos
-                        {(e.cobro.propuesta.asignaciones ?? []).some((a) => Number(a.monto) > 0)
-                          ? ` (${(e.cobro.propuesta.asignaciones ?? []).filter((a) => Number(a.monto) > 0).map((a) => a.nombre).join(", ")})` : ""}.
+                        Te sobraron {formatearMonto(e.cobro.propuesta.sobrante, e.cobro.propuesta.moneda)}. Te propuse guardar
+                        el {formatearPorcentaje(e.cobro.propuesta.porcentaje_ahorro)} ({formatearMonto(e.cobro.propuesta.ahorro, e.cobro.propuesta.moneda)}).
                       </p>
                       <div className='acciones'>
                         <Link to='/aprobaciones' className='boton boton--primario boton--chico'>Decidir qué guardo</Link>

@@ -38,7 +38,7 @@ export interface Evento {
 export const CATEGORIAS: { clave: Categoria; texto: string }[] = [
   { clave: "cobro", texto: "Cobros" },
   { clave: "impuestos", texto: "Impuestos" },
-  { clave: "ahorro", texto: "Bolsillos" },
+  { clave: "ahorro", texto: "Ahorro" },
   { clave: "conversion", texto: "Conversiones" },
   { clave: "pago", texto: "Pagos" },
   { clave: "tarjeta", texto: "Tarjeta" },
@@ -93,7 +93,7 @@ function tituloDe(op: Operacion, alcancias: Alcancia[]): string {
   const alcancia = nombreAlcancia(op, alcancias);
   switch (op.tipo) {
     case "separar_impuestos": return "Apartar impuestos";
-    case "ahorro_rendimiento": return alcancia ? `Bolsillo «${alcancia}»` : "Poner en un bolsillo";
+    case "ahorro_rendimiento": return alcancia ? `Ahorro para «${alcancia}»` : "Apartar ahorro";
     case "conversion": return `Conversión de ${op.moneda} a ${op.moneda_destino ?? "tu moneda local"}`;
     case "pago": return `Pago de ${capital(nombreDestino(op.destino))}`;
     case "congelar_tarjeta": return "Congelar tu tarjeta";

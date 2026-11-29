@@ -38,21 +38,12 @@
   --circulo-vacio: #5a5a5a;                     /* radio sin elegir */
   --borde-bandera: rgba(255, 255, 255, 0.18);   /* aro de las banderas de cada moneda */
   --borde-bandera-claro: rgba(0, 0, 0, 0.15);   /* el mismo aro sobre una píldora blanca */
-  /* Bolsillos: un color por bolsillo (en las reglas y en la propuesta de reparto) */
-  --bolsillo-1: #4df0a8;
-  --bolsillo-2: #9b6bff;
-  --bolsillo-3: #ffc24d;
-  --bolsillo-4: #6fd3ff;
-  --bolsillo-5: #d9c8ff;
-  --bolsillo-6: #f2a6ff;
 
   /* Cosmos (la Tierra de fondo): los mismos tonos del degradado belo, con nombre para el shader */
   --cosmos-oceano: #0a0418;
   --cosmos-profundo: #1c0a57;
   /* Vidrio: la misma superficie de los paneles, apenas translúcida, para que el planeta se intuya detrás */
-  /* Sin desenfoque en vivo: el fondo animado haría recalcular el blur de cada panel en cada cuadro.
-     Un poco más opaco compensa y se lee igual. El desenfoque queda solo en la barra. */
-  --surface-vidrio: color-mix(in srgb, var(--surface) 90%, transparent);
+  --surface-vidrio: color-mix(in srgb, var(--surface) 82%, transparent);
   --vidrio-desenfoque: 18px;
   --borde-ok: #1e3d30;                          /* escenario de la simulación que alcanza */
   --borde-aviso: #4a3a12;                       /* escenario que no alcanza */

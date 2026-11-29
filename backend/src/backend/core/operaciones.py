@@ -67,7 +67,7 @@ def guardar_operacion(op: Operacion) -> Operacion:
         raise OperacionInvalida(
             "Solo se guardan propuestas sin decidir: el estado lo cambia el motor de reglas"
         )
-    esperada = clave_de_intencion(op.tipo, op.id, op.ingreso_id, op.destino)
+    esperada = clave_de_intencion(op.tipo, op.id, op.ingreso_id)
     if op.clave_idempotencia != esperada:
         raise OperacionInvalida(f"La clave la define el núcleo: se esperaba '{esperada}'")
 

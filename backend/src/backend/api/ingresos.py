@@ -40,14 +40,8 @@ CENTAVOS = Decimal("0.01")
 
 
 def monedas_de_ingreso() -> set[str]:
-    """Qué depósitos cuentan como ingreso: lo que pide BELO_MONEDAS_INGRESO (por defecto, todas) y que
-    el agente sepa repartir. Así nunca se registra un cobro que después no puede tener flujo."""
-    from backend.agentes.ingresos import MONEDAS_DE_INGRESO
-    pedidas = config.belo_monedas_de_ingreso()
-    procesables = {m.value for m in MONEDAS_DE_INGRESO}
-    if pedidas - procesables:
-        log.warning("BELO_MONEDAS_INGRESO pide monedas que el agente no procesa: %s", sorted(pedidas - procesables))
-    return pedidas & procesables
+    """Qué depósitos cuentan como ingreso (BELO_MONEDAS_INGRESO; por defecto USD y USDC)."""
+    return config.belo_monedas_de_ingreso()
 
 
 class ResultadoRevision(BaseModel):
@@ -107,15 +101,8 @@ def revisar_ingresos(belo, flujo: Flujo) -> ResultadoRevision:
         descripcion = f"Depósito en Belo ({mov.get('codigo_belo') or mov['moneda']})"
         if repartible != monto:
             descripcion += f": recibido {monto}, se reparte sobre {repartible}"
-        # Quién pagó: un belotag ya conocido manda; si no, el nombre que da Belo (y se recuerda).
-        belotag = _limpiar(mov.get("contraparte_belotag"), 60) if mov.get("contraparte_belotag") else None
-        nombre = _limpiar(mov.get("contraparte"))
-        cliente = conciliaciones.cliente_por_belotag(belotag) or nombre
-        if belotag and nombre != SIN_NOMBRE and not conciliaciones.cliente_por_belotag(belotag):
-            conciliaciones.recordar_belotag(belotag, nombre)
-        ingreso = registrar_ingreso(repartible, mov["moneda"], cliente, descripcion, referencia_externa=mov["id"])
-        if belotag:
-            conciliaciones.guardar_belotag_de_ingreso(ingreso.id, belotag)
+        ingreso = registrar_ingreso(repartible, mov["moneda"], _limpiar(mov.get("contraparte")), descripcion,
+                                    referencia_externa=mov["id"])
         if ingreso.cliente == SIN_NOMBRE:
             _sugerir_cliente(ingreso, belo)   # antes del flujo: el planificador ya tiene el contexto
         nuevos.append(iniciar_flujo_de_ingreso(flujo, ingreso))

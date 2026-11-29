@@ -55,6 +55,4 @@ export interface Alcancia {
   rendimiento: string | null;
   /** Para qué la usa el mandato, si la usa. */
   uso: "impuestos" | "ahorro" | null;
-  /** Nombre del bolsillo que la usa (uso "ahorro"). */
-  bolsillo?: string | null;
 }

@@ -5,6 +5,8 @@
 /* ==== Panel normal ==== */
 .panel {
   background: var(--surface-vidrio);
+  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
   border-radius: var(--radio-panel);
   padding: var(--pad-panel);
   display: flex;
