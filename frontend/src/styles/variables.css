@@ -36,6 +36,15 @@
   --fondo-caja-marca: rgba(0, 0, 0, 0.35);      /* cajas de monto sobre el degradado (reparto) */
   --hecho-fondo: rgba(77, 240, 168, 0.06);     /* alcancía elegida en el mandato */
   --circulo-vacio: #5a5a5a;                     /* radio sin elegir */
+  --borde-bandera: rgba(255, 255, 255, 0.18);   /* aro de las banderas de cada moneda */
+  --borde-bandera-claro: rgba(0, 0, 0, 0.15);   /* el mismo aro sobre una píldora blanca */
+
+  /* Cosmos (la Tierra de fondo): los mismos tonos del degradado belo, con nombre para el shader */
+  --cosmos-oceano: #0a0418;
+  --cosmos-profundo: #1c0a57;
+  /* Vidrio: la misma superficie de los paneles, apenas translúcida, para que el planeta se intuya detrás */
+  --surface-vidrio: color-mix(in srgb, var(--surface) 82%, transparent);
+  --vidrio-desenfoque: 18px;
   --borde-ok: #1e3d30;                          /* escenario de la simulación que alcanza */
   --borde-aviso: #4a3a12;                       /* escenario que no alcanza */
   --caja-ia: #1a1530;                           /* explicación y sugerencias de la IA */
@@ -127,6 +136,8 @@
   --transition-base: 200ms ease;
 
   /* ==== Capas ==== */
+  --z-cosmos: 0;      /* fondo con la Tierra */
+  --z-contenido: 1;   /* páginas */
   --z-navbar: 10;
 }
 

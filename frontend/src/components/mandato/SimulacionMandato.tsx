@@ -54,7 +54,7 @@ const SimulacionMandato = ({ simulacion, error, probando, desactualizada, alProb
               ? "Lo calcula el motor con tu historial"
               : "Lo calcula el motor con tu historial; lo explica la IA"}
           </span>
-          <h2 id='titulo-simulacion' className='bloque-mandato__titulo'>Así te iría con este mandato</h2>
+          <h2 id='titulo-simulacion' className='bloque-mandato__titulo'>Así te iría con estas reglas</h2>
           {base && <p className='simulacion__base'>{base}</p>}
         </div>
         <button type='button' className='boton boton--contorno boton--chico' disabled={probando} onClick={alProbar}>
@@ -63,10 +63,10 @@ const SimulacionMandato = ({ simulacion, error, probando, desactualizada, alProb
       </div>
 
       {desactualizada && !probando && (
-        <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>Cambiaste el mandato: vuelve a probarlo para ver cómo te iría.</p>
+        <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>Cambiaste tus reglas: vuelve a probarlas para ver cómo te iría.</p>
       )}
       {error && <p className='aviso aviso--error'>{error}</p>}
-      {!simulacion && !error && <p className='cargando'>Probando tu mandato con cuatro meses posibles…</p>}
+      {!simulacion && !error && <p className='cargando'>Probando tus reglas con cuatro meses posibles…</p>}
 
       {simulacion && (
         <>

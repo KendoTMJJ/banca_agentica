@@ -27,7 +27,7 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
 
   // La primera prueba sale sola, con el mandato tal como está guardado.
   const simulacion = useConsulta(() => inteligenciaService.simularMandato(prepararMandato(borrador)), undefined,
-    "No pude probar tu mandato. Intenta de nuevo en un momento.");
+    "No pude probar tus reglas. Intenta de nuevo en un momento.");
   const [probada, setProbada] = useState(() => firma(guardadas));
   const [probando, setProbando] = useState(false);
 
@@ -55,9 +55,9 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
     try {
       await reglasService.guardar(prepararMandato(borrador));
       await alGuardar();
-      setEstado({ tipo: "ok", texto: "Mandato guardado. El agente ya trabaja con estas reglas." });
+      setEstado({ tipo: "ok", texto: "Reglas guardadas. BIA ya trabaja con ellas." });
     } catch (err) {
-      setEstado({ tipo: "error", texto: getErrorMessage(err, "No se pudo guardar el mandato.") });
+      setEstado({ tipo: "error", texto: getErrorMessage(err, "No se pudieron guardar tus reglas.") });
     } finally {
       setGuardando(false);
     }
@@ -67,8 +67,8 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
     <>
       <div className='encabezado-fila'>
         <header className='encabezado'>
-          <h1 className='encabezado__titulo'>Tu mandato</h1>
-          <p className='encabezado__bajada'>Las reglas que el agente no puede cruzar. Lo que se salga de ellas, te lo pregunta.</p>
+          <h1 className='encabezado__titulo'>Reglas de BIA</h1>
+          <p className='encabezado__bajada'>Las reglas que BIA no puede cruzar. Lo que se salga de ellas, te lo pregunta.</p>
         </header>
         <div className='acciones encabezado-fila__accion'>
           <button type='button' className='boton boton--contorno' disabled={probando} onClick={() => void probar()}>
@@ -76,7 +76,7 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
           </button>
           <button type='button' className='boton boton--primario' disabled={guardando || !hayCambios || repetidas}
                   onClick={() => void guardar()}>
-            {guardando ? "Guardando…" : "Guardar mandato"}
+            {guardando ? "Guardando…" : "Guardar reglas"}
           </button>
         </div>
       </div>
@@ -101,7 +101,7 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
 };
 
 const MandatoPage = () => {
-  const guardadas = useConsulta(reglasService.obtener, undefined, "No se pudo cargar tu mandato.");
+  const guardadas = useConsulta(reglasService.obtener, undefined, "No se pudieron cargar tus reglas.");
   const alcancias = useConsulta(cuentaService.alcancias, undefined, "No pude leer tus alcancías de belo.");
 
   return (
@@ -112,7 +112,7 @@ const MandatoPage = () => {
       ) : guardadas.error ? (
         <p className='aviso aviso--error'>{guardadas.error}</p>
       ) : (
-        <div className='panel esqueleto esqueleto--alto' aria-label='Cargando tu mandato…' />
+        <div className='panel esqueleto esqueleto--alto' aria-label='Cargando tus reglas…' />
       )}
     </div>
   );

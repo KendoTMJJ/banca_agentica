@@ -212,7 +212,7 @@ const ConfirmarEnBelo = ({ op, simulado }: { op: Operacion; simulado: boolean })
           {cotizada.precio && <> a <span className='cifra'>{formatearMontoCorto(cotizada.precio, cotizada.monedaDestino).replace(`${cotizada.monedaDestino} `, "")}</span> por dólar</>}.
         </p>
       )}
-      <p className='tarea__texto'>Está dentro de tu mandato. belo igual te pide un último toque para mover el dinero.</p>
+      <p className='tarea__texto'>Está dentro de tus reglas. belo igual te pide un último toque para mover el dinero.</p>
       {vence && (
         <div className='vence'>
           <div className='vence__fila'>

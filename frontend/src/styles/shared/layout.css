@@ -9,7 +9,14 @@
 
 .root-layout__main {
   position: relative;
+  z-index: var(--z-contenido);
   flex: 1;
+}
+
+/* La barra va sobre el contenido y el cosmos */
+.root-layout > .navbar {
+  position: relative;
+  z-index: var(--z-navbar);
 }
 
 /* Enlace para saltar la navegación con teclado */

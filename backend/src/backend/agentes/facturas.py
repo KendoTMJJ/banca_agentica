@@ -308,7 +308,7 @@ def explicacion_plantilla(a: AnalisisFactura) -> str:
         partes.append(f"Este mes ya la pagaste {a.ya_pagado}: no la pago otra vez.")
         return " ".join(partes)
     if a.destino_distinto:
-        partes.append("Trae una dirección de pago distinta a la de tu mandato: no la pago hasta que lo revises "
+        partes.append("Trae una dirección de pago distinta a la de tus reglas: no la pago hasta que lo revises "
                       "(podría ser una factura falsa).")
         return " ".join(partes)
     if a.habitual is not None:
@@ -318,7 +318,7 @@ def explicacion_plantilla(a: AnalisisFactura) -> str:
         partes.append(f"Es un {_num(abs(a.variacion_pct)).removesuffix(',00')}% {sube} de lo habitual: "
                       "te pido que la apruebes antes de pagarla.")
     elif a.monto != a.monto_mandato:
-        partes.append(f"Tu mandato dice {_num(a.monto_mandato)} {moneda}: te pido aprobación por la diferencia.")
+        partes.append(f"Tus reglas dicen {_num(a.monto_mandato)} {moneda}: te pido aprobación por la diferencia.")
     if a.dias_para_vencer is not None:
         if a.dias_para_vencer < 0:
             partes.append(f"Venció hace {-a.dias_para_vencer} día(s).")
@@ -365,7 +365,7 @@ def _que_pasa(a: AnalisisFactura) -> str:
     if a.estado_operacion == EstadoOperacion.REQUIERE_APROBACION:
         return "espera su aprobación"
     if a.estado_operacion == EstadoOperacion.BLOQUEADA:
-        return "su mandato no lo permite"
+        return "sus reglas no lo permiten"
     return "se envía a Belo para que la confirme"
 
 
@@ -379,10 +379,10 @@ def procesar_factura(entrada: FacturaEntrada, belo, llm="config") -> AnalisisFac
     gastos = [g for g in reglas.pagos.gastos_fijos if g.destino is not None]
     extraida = leer_factura(entrada, gastos, llm)
     if extraida.comercio is None:
-        raise FacturaNoProcesable("La factura no corresponde a ningún gasto fijo de tu mandato: no la pago.")
+        raise FacturaNoProcesable("La factura no corresponde a ningún gasto fijo de tus reglas: no la pago.")
     gasto = reglas.pagos.gasto_fijo(extraida.comercio)
     if gasto is None or gasto.destino is None:
-        raise FacturaNoProcesable(f"'{extraida.comercio}' no es un gasto fijo de tu mandato con destino de pago.")
+        raise FacturaNoProcesable(f"'{extraida.comercio}' no es un gasto fijo de tus reglas con destino de pago.")
     if extraida.monto is None:
         raise FacturaNoProcesable("No encontré el total a pagar: indícalo a mano.")
     if extraida.moneda is not None and extraida.moneda != gasto.moneda:

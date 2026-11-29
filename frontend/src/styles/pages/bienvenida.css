@@ -2,6 +2,12 @@
    Onboarding (onboarding-1…5.dc.html)
    ===================================================================== */
 
+/* El contenido va sobre el cosmos */
+.bienvenida > :not(.cosmos) {
+  position: relative;
+  z-index: var(--z-contenido);
+}
+
 .bienvenida {
   width: 100%;
   max-width: var(--page-max-width);
@@ -18,7 +24,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  background: var(--surface);
+  background: var(--surface-vidrio);
+  -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+  backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
   border: 1px solid var(--line);
   border-radius: var(--radio-pill);
   padding: var(--space-8) var(--space-8) var(--space-8) 22px;
@@ -256,6 +264,12 @@
 
 .conexion-belo__dato strong {
   font-size: 20px;
+}
+
+.conexion-belo__etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
 }
 
 .bienvenida__listas {

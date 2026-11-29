@@ -1,0 +1,69 @@
+/* =====================================================================
+   Cosmos: la Tierra de fondo, compartida por todas las pestañas (components/cosmos)
+   Capas: 1 fondo · 2–3 lienzo WebGL (planeta, atmósfera, órbitas) · 4 velo · contenido encima
+   ===================================================================== */
+
+.cosmos {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-cosmos);
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* Capa 1: ambiente espacial. Sin WebGL, es lo que queda (con un planeta en CSS) */
+.cosmos__fondo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(120% 90% at 85% 110%, color-mix(in srgb, var(--cosmos-profundo) 70%, transparent) 0%, transparent 60%),
+    radial-gradient(60% 50% at 10% 0%, color-mix(in srgb, var(--belo) 10%, transparent) 0%, transparent 70%);
+}
+
+.cosmos[data-estado="sin-webgl"] .cosmos__fondo::after {
+  content: "";
+  position: absolute;
+  width: 110vmax;
+  height: 110vmax;
+  right: -30vmax;
+  bottom: -78vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 20%, var(--cosmos-profundo), var(--cosmos-oceano) 55%, var(--bg));
+  box-shadow:
+    0 0 90px 12px color-mix(in srgb, var(--belo-light) 40%, transparent),
+    inset 0 2px 0 color-mix(in srgb, var(--belo-soft) 55%, transparent);
+}
+
+/* Capas 2–3: el lienzo entra con un fundido cuando ya tiene sus continentes */
+.cosmos__lienzo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+
+.cosmos[data-estado="listo"] .cosmos__lienzo {
+  opacity: 1;
+}
+
+/* Capa 4: velo de legibilidad, más denso arriba y a la izquierda, donde arranca el contenido */
+.cosmos__velo {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 55%, transparent) 0%, transparent 32%),
+    linear-gradient(90deg, color-mix(in srgb, var(--bg) 45%, transparent) 0%, transparent 55%);
+}
+
+@media (max-width: 760px) {
+  .cosmos__velo {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 50%, transparent) 0%, transparent 45%);
+  }
+}

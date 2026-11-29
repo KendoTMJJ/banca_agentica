@@ -1,6 +1,7 @@
 import type { VisualReparto } from "../../interfaces/explicacion/explicacion.interface";
 import type { Operacion, TipoOperacion } from "../../interfaces/operacion/operacion.interface";
 import { formatearMontoCorto, formatearPorcentaje, nombreDestino } from "../../utils/formato";
+import MonedaCobro from "./MonedaCobro";
 
 /** Color de cada caja según a dónde fue el dinero (resumen.dc.html). */
 const TONO: Record<TipoOperacion, string> = {
@@ -37,7 +38,7 @@ const CAJA_ALTO = 56;
 const CAJA_X = 296;
 const CAJA_ANCHO = 152;
 const ANCHO = CAJA_X + CAJA_ANCHO + 12;
-const CIRCULO_X = 78;
+// El centro del círculo (la moneda) está en x = 78: lo usa moneda.css para ubicarla.
 const SALIDA_X = 136;
 const LLEGADA_X = CAJA_X - 4;
 
@@ -78,26 +79,24 @@ const VisualRepartoBar = ({ visual, pagos = [], sobrante = null, porcentajeImpue
   const total = formatearMontoCorto(visual.total, visual.moneda).replace(`${visual.moneda} `, "");
 
   return (
+    <div className='neon-escena'>
     <svg className='neon' role='img' viewBox={`0 0 ${ANCHO} ${alto}`} width={ANCHO} height={alto} fill='none'
          aria-label={`Los ${formatearMontoCorto(visual.total, visual.moneda)} se reparten en: ${
            destinos.map((d) => `${d.rotulo}, ${formatearMontoCorto(d.monto, d.moneda)}`).join("; ")}`}>
-      <circle className='neon__anillo' cx={CIRCULO_X} cy={centroY} r='58' strokeWidth='3' />
-      <circle className='neon__anillo' cx={CIRCULO_X} cy={centroY} r='44' strokeWidth='1.5' strokeDasharray='4 6' />
-      <text className='neon__moneda' x={CIRCULO_X} y={centroY - 5} textAnchor='middle'>{visual.moneda}</text>
-      <text className={`neon__total ${total.length > 6 ? "neon__total--largo" : ""}`} x={CIRCULO_X} y={centroY + 19}
-            textAnchor='middle'>{total}</text>
+      {/* El círculo del total ahora es la moneda 3D (MonedaCobro), encima del SVG en el mismo lugar */}
 
       {destinos.map((d, i) => {
         const cajaY = MARGEN + i * PASO + (alto - altoCajas) / 2;
         const llegadaY = cajaY + CAJA_ALTO / 2;
         const salidaY = centroY + (i - (n - 1) / 2) * 9;
         const punteado = d.punteado ? "7 7" : undefined;
+        const trazo = `M${SALIDA_X} ${salidaY} C 210 ${salidaY}, 220 ${llegadaY}, ${LLEGADA_X} ${llegadaY}`;
         return (
-          <g key={d.clave}>
-            <path className='neon__linea' strokeWidth='3' strokeLinecap='round' strokeDasharray={punteado}
-                  d={`M${SALIDA_X} ${salidaY} C 210 ${salidaY}, 220 ${llegadaY}, ${LLEGADA_X} ${llegadaY}`} />
+          <g key={d.clave} className='neon__destino'>
+            <path className='neon__linea' strokeWidth='3' strokeLinecap='round' strokeDasharray={punteado} d={trazo} />
+            {!d.punteado && <path className='neon__flujo' d={trazo} />}
             <rect className={`neon__caja neon__caja--${d.tono}`} x={CAJA_X} y={cajaY} width={CAJA_ANCHO}
-                  height={CAJA_ALTO} rx='16' strokeWidth='3' strokeDasharray={punteado} />
+                  height={CAJA_ALTO} rx='16' strokeWidth='2.5' strokeDasharray={punteado} />
             <text className={`neon__rotulo neon__rotulo--${d.tono} ${d.rotulo.length > 12 ? "neon__rotulo--largo" : ""}`}
                   x={CAJA_X + CAJA_ANCHO / 2} y={cajaY + 24}
                   textAnchor='middle'>{d.rotulo.toLocaleUpperCase("es")}</text>
@@ -108,6 +107,8 @@ const VisualRepartoBar = ({ visual, pagos = [], sobrante = null, porcentajeImpue
         );
       })}
     </svg>
+    <MonedaCobro moneda={visual.moneda} total={total} />
+    </div>
   );
 };
 

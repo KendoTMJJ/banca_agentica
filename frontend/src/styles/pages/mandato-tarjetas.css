@@ -308,6 +308,9 @@
 }
 
 .gasto__monto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
   font-size: var(--text-destacado);
   font-weight: var(--weight-bold);
   letter-spacing: -0.02em;

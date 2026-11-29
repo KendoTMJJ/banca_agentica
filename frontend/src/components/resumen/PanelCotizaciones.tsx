@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { CotizacionActivo, Cotizaciones } from "../../interfaces/cuenta/cuenta.interface";
+import Bandera from "../shared/Bandera";
 
 /** Cuántas tarjetas se ven antes de "Ver todas" (en celular igual se puede deslizar). */
 const VISIBLES = 4;
@@ -21,6 +22,14 @@ function porcentaje(valor: string): string {
 
 const Glifo = ({ activo }: { activo: string }) => {
   const dolar = activo === "USDT" || activo === "USDC";
+  // Las monedas de cada país llevan su bandera; los dólares digitales, su "$" de color.
+  if (!dolar && PAIS[activo]) {
+    return (
+      <span className='cotiza__glifo cotiza__glifo--bandera' aria-hidden='true'>
+        <Bandera moneda={activo} tamano={38} />
+      </span>
+    );
+  }
   return (
     <span className={`cotiza__glifo ${dolar ? `cotiza__glifo--${activo.toLowerCase()}` : ""}`} aria-hidden='true'>
       {dolar ? "$" : PAIS[activo] ?? activo.slice(0, 2)}

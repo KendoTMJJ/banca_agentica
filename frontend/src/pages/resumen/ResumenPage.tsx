@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import VisualRepartoBar from "../../components/explicacion/VisualRepartoBar";
-import PanelCotizaciones from "../../components/resumen/PanelCotizaciones";
+import CarruselCotizaciones from "../../components/resumen/CarruselCotizaciones";
+import Bandera from "../../components/shared/Bandera";
 import { describirCuenta, ESPERAN_A_LA_PERSONA, ESTADOS, TIPOS } from "../../constants/estados";
 import { useConsulta } from "../../hooks/useConsulta";
 import type { Alcancia, Cotizacion } from "../../interfaces/cuenta/cuenta.interface";
@@ -293,7 +294,7 @@ const PanelSaldos = ({ alcancias, monedaLocal }: { alcancias: Alcancia[]; moneda
       <dl className='saldos__lista'>
         {visibles.map((s) => (
           <div key={s.cuenta} className='saldos__fila'>
-            <dt className='saldos__cuenta'>{describirCuenta(s.cuenta, s.moneda).nombre}</dt>
+            <dt className='saldos__cuenta'><Bandera moneda={s.moneda} />{describirCuenta(s.cuenta, s.moneda).nombre}</dt>
             <dd className='saldos__monto cifra'>{formatearMonto(s.disponible, s.moneda)}</dd>
           </div>
         ))}
@@ -301,7 +302,7 @@ const PanelSaldos = ({ alcancias, monedaLocal }: { alcancias: Alcancia[]; moneda
           const rinde = tasaAnual(a.rendimiento);
           return (
             <div key={a.id} className='saldos__fila'>
-              <dt className='saldos__cuenta'>Alcancía {a.nombre ?? a.id}{rinde ? ` · rinde ${rinde} anual` : ""}</dt>
+              <dt className='saldos__cuenta'><Bandera moneda={a.moneda} />Alcancía {a.nombre ?? a.id}{rinde ? ` · rinde ${rinde} anual` : ""}</dt>
               <dd className='saldos__monto cifra'>{a.saldo != null && a.moneda ? formatearMonto(a.saldo, a.moneda) : "—"}</dd>
             </div>
           );
@@ -363,7 +364,7 @@ const CuerpoResumen = ({ grupo, pendientes, cotizacion, alcancias, porcentajeImp
         <PanelSaldos alcancias={alcancias} monedaLocal={cotizaciones.datos?.moneda_local ?? cotizacion?.moneda_local ?? null} />
       </div>
 
-      <PanelCotizaciones datos={cotizaciones.datos} error={cotizaciones.error} cargando={cotizaciones.cargando} />
+      <CarruselCotizaciones datos={cotizaciones.datos} error={cotizaciones.error} cargando={cotizaciones.cargando} />
     </>
   );
 };
@@ -451,7 +452,7 @@ const ResumenPage = () => {
           <span className='oferta-bienvenida__brillo' aria-hidden='true' />
           <div className='oferta-bienvenida__texto'>
             <span className='oferta-bienvenida__meta'><span className='oferta-bienvenida__punto' aria-hidden='true' />5 pasos · unos 3 minutos</span>
-            <h2 id='titulo-bienvenida' className='titulo-panel'>¿Primera vez? Armemos tu mandato</h2>
+            <h2 id='titulo-bienvenida' className='titulo-panel'>¿Primera vez? Armemos las reglas de BIA</h2>
             <p className='tarea__texto'>En cinco pasos le dices al agente qué puede hacer con tu plata, y lo pruebas antes de activarlo.</p>
           </div>
           <Link to='/bienvenida/1' className='boton boton--primario boton--flecha oferta-bienvenida__boton'>

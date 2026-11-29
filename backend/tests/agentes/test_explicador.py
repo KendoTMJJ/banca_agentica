@@ -238,7 +238,7 @@ def test_frases_de_plantilla_segun_el_estado(ingreso, operacion):
     impuestos, ahorro, conversion, alquiler = ingreso_completo(operacion)
     e = explicar_ingreso(ingreso, [impuestos, ahorro, conversion, alquiler], con_ia=False, belo=BeloCotiza())
     assert e.fuente_frases == "plantilla"
-    assert e.frases[impuestos.id] == "Hecho: apartar 200 USD para impuestos (20% de tu ingreso). Salió solo: está dentro de tu mandato."
+    assert e.frases[impuestos.id] == "Hecho: apartar 200 USD para impuestos (20% de tu ingreso). Salió solo: está dentro de tus reglas."
     assert "Recibiste 325.001,50 ARS" in e.frases[conversion.id]
     assert e.frases[alquiler.id].startswith("Quiero pagar 350.000 ARS de alquiler, pero necesito tu aprobación")
     assert e.resumen == "De los movimientos, 3 salieron solos y 1 espera tu aprobación."

@@ -167,6 +167,10 @@
 /* Chips de moneda: el código en negrita, el país al lado */
 .segmentado--monedas .segmentado__opcion {
   font-weight: var(--weight-medium);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: var(--space-12);
 }
 
 .segmentado__codigo {

@@ -19,7 +19,7 @@ const ErrorPage = () => {
             <span className='etiqueta etiqueta--espera'>Algo no se pudo mostrar</span>
             <h1 id='titulo-error' className='cobro__titulo'>Esta pantalla tuvo un problema</h1>
             <p className='cobro__bajada'>
-              Tu dinero no se movió por esto: el agente y tu mandato siguen funcionando en el servidor.
+              Tu dinero no se movió por esto: BIA y tus reglas siguen funcionando en el servidor.
               Vuelve a cargar para intentarlo de nuevo.
             </p>
             <div className='acciones acciones--apiladas'>

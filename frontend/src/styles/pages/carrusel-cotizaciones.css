@@ -1,0 +1,106 @@
+/* =====================================================================
+   Cotizaciones en carrusel (components/resumen/CarruselCotizaciones.tsx)
+   Una cinta que avanza sola hacia la izquierda y se mueve arrastrándola.
+   Usa las mismas piezas de la tarjeta .cotiza (cotizaciones.css) y los tokens de siempre.
+   ===================================================================== */
+
+.carrusel {
+  --ancho-cotiza: clamp(280px, 32vw, 380px);
+  min-width: 0;
+}
+
+/* La ventana recorta la cinta; los bordes se desvanecen porque la cinta sigue */
+.carrusel__ventana {
+  position: relative;
+  overflow: hidden;
+  padding: var(--space-20) 0 var(--space-32);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.carrusel__ventana--arrastrando {
+  cursor: grabbing;
+}
+
+.carrusel__riel {
+  display: flex;
+  gap: var(--space-16);
+  width: max-content;
+  will-change: transform;
+}
+
+.carrusel__lista {
+  display: flex;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ==== La tarjeta: de frente, sólida; la del centro un poco más grande y con luz belo ==== */
+.carrusel__tarjeta {
+  position: relative;
+  flex: 0 0 var(--ancho-cotiza);
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: scale(calc(1 - var(--ad, 0) * 0.06));
+  opacity: calc(1 - var(--ad, 0) * 0.15);
+  transition: border-color 420ms ease, box-shadow 520ms ease;
+}
+
+.carrusel__tarjeta > :not(.carrusel__brillo) {
+  position: relative;
+}
+
+.carrusel__tarjeta--activa {
+  border-color: color-mix(in srgb, var(--belo-light) 55%, var(--line-panel));
+  box-shadow:
+    0 34px 60px -38px color-mix(in srgb, var(--belo) 90%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--belo-soft) 24%, transparent);
+}
+
+/* Un brillo suave desde arriba en la tarjeta del centro */
+.carrusel__brillo {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(360px circle at 50% 0%,
+    color-mix(in srgb, var(--belo-soft) 14%, transparent), transparent 55%);
+  opacity: 0;
+  transition: opacity 520ms ease;
+}
+
+.carrusel__tarjeta--activa .carrusel__brillo {
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .carrusel {
+    --ancho-cotiza: 72vw;
+  }
+
+  .carrusel__ventana {
+    padding: var(--space-16) 0 var(--space-24);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .carrusel__riel,
+  .carrusel__lista {
+    gap: var(--space-12);
+  }
+}
+
+/* Movimiento reducido: la cinta no avanza sola (se puede arrastrar igual) */
+@media (prefers-reduced-motion: reduce) {
+  .carrusel__tarjeta,
+  .carrusel__brillo {
+    transition: none;
+  }
+}

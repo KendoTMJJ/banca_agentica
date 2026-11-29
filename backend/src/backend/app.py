@@ -62,7 +62,7 @@ async def ciclo_de_vida(_: FastAPI):
 
 app = FastAPI(
     title="Banca agéntica",
-    description="Agente financiero con mandato: la IA decide el plan, el motor garantiza los límites, "
+    description="BIA (belo intelligent assistant), con tus reglas: la IA decide el plan, el motor garantiza los límites, "
                 "la persona aprueba lo que se sale de ellos.",
     version="0.1.0",
     lifespan=ciclo_de_vida,

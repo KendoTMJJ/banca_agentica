@@ -118,7 +118,7 @@ const AprobacionesPage = () => {
         <header className='encabezado'>
           <h1 className='encabezado__titulo'>{operaciones.datos ? tituloPendientes(total) : "Lo que espera por ti"}</h1>
           <p className='encabezado__bajada'>
-            Lo que se sale de tu mandato no se mueve sin tu OK. Y lo que belo no le deja hacer al agente, te lo deja listo.
+            Lo que se sale de tus reglas no se mueve sin tu OK. Y lo que belo no le deja hacer al agente, te lo deja listo.
           </p>
         </header>
         <button type='button' className='boton boton--contorno encabezado-fila__accion solo-escritorio' disabled={revisando} onClick={() => void revisarEnBelo()}>

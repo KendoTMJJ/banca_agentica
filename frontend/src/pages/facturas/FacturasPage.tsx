@@ -16,7 +16,7 @@ import { nombreGasto } from "../../utils/mandato";
 
 const TIPOS: TipoImagen[] = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
 const MAX_BYTES = 8 * 1024 * 1024;
-const NO_ES_GASTO_FIJO = "Esa factura no corresponde a un gasto fijo de tu mandato.";
+const NO_ES_GASTO_FIJO = "Esa factura no corresponde a un gasto fijo de tus reglas.";
 
 const capital = (texto: string) => texto.charAt(0).toLocaleUpperCase("es") + texto.slice(1);
 
@@ -104,7 +104,7 @@ const TarjetaFactura = ({ f, reglas, alDecidir }: { f: AnalisisFactura; reglas: 
         <p className='factura__explicacion'>{f.explicacion}</p>
         {frenada && (
           <p className='factura__aviso factura__aviso--alerta'>
-            No la pago: {porQueFrenada ? porQueFrenada.charAt(0).toLocaleLowerCase("es") + porQueFrenada.slice(1) : "se sale de tu mandato."}
+            No la pago: {porQueFrenada ? porQueFrenada.charAt(0).toLocaleLowerCase("es") + porQueFrenada.slice(1) : "se sale de tus reglas."}
           </p>
         )}
         {f.operacion_id && (f.estado_operacion === "fallida" || f.estado_operacion === "desconocida") && (
@@ -219,7 +219,7 @@ const FacturasPage = () => {
           <form className='factura-a-mano__campos' onSubmit={(e) => { e.preventDefault(); enviarAMano(); }}>
             <label className='factura-a-mano__campo factura-a-mano__campo--gasto'>Gasto fijo
               <select className='campo-pildora' value={comercio} onChange={(e) => setMano({ ...mano, comercio: e.target.value, moneda: "" })}>
-                {gastos.length === 0 && <option value=''>No tienes gastos fijos en tu mandato</option>}
+                {gastos.length === 0 && <option value=''>No tienes gastos fijos en tus reglas</option>}
                 {gastos.map((g) => <option key={g.comercio} value={g.comercio}>{capital(nombreGasto(g.comercio))}</option>)}
               </select>
             </label>
@@ -239,7 +239,7 @@ const FacturasPage = () => {
             </button>
           </form>
         </details>
-        <p className='subir-factura__nota'>Solo pago a la dirección de tu mandato, nunca a la que traiga la factura.</p>
+        <p className='subir-factura__nota'>Solo pago a la dirección que está en tus reglas, nunca a la que traiga la factura.</p>
       </section>
 
       <div className='facturas__lista' aria-live='polite'>

@@ -78,3 +78,18 @@
   from { background-position: 100% 0; }
   to { background-position: 0 0; }
 }
+
+/* ==== Bandera del país de una moneda (círculo, como en la app de belo) ==== */
+.bandera {
+  flex: none;
+  border-radius: 50%;
+}
+
+.bandera__borde {
+  stroke: var(--borde-bandera);
+}
+
+/* Sobre la píldora blanca (moneda elegida) el aro claro no se ve: las franjas blancas se perdían */
+.segmentado__opcion--activa .bandera__borde {
+  stroke: var(--borde-bandera-claro);
+}

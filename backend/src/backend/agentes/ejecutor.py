@@ -48,7 +48,7 @@ def destino_del_pago(op: Operacion) -> tuple[str, str]:
     comercio = nombre_comercio(op.destino)
     gasto = obtener_reglas().pagos.gasto_fijo(comercio)
     if gasto is None:
-        raise NoSePuedeEjecutar(f"'{comercio}' ya no es un gasto fijo de tu mandato")
+        raise NoSePuedeEjecutar(f"'{comercio}' ya no es un gasto fijo de tus reglas")
     if gasto.destino is None:
         raise NoSePuedeEjecutar(f"el gasto fijo de '{comercio}' no tiene a dónde pagar (falta el destino)")
     return gasto.destino.direccion, gasto.destino.tipo

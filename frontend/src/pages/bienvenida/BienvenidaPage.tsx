@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { BloqueCobro, BloqueGastos, BloqueLimites, PanelEnPalabras } from "../../components/mandato/BloquesMandato";
 import SimulacionMandato from "../../components/mandato/SimulacionMandato";
 import { ElegirMoneda } from "../../components/mandato/TarjetasMandato";
+import Bandera from "../../components/shared/Bandera";
+import Cosmos from "../../components/cosmos/Cosmos";
 import Marca from "../../components/shared/Marca";
 import { useConsulta } from "../../hooks/useConsulta";
 import type { Alcancia } from "../../interfaces/cuenta/cuenta.interface";
@@ -16,7 +18,7 @@ import { getErrorMessage } from "../../utils/getErrorMessage";
 import { alcanciasRepetidas, prepararMandato } from "../../utils/mandato";
 import { marcarOnboardingCompleto } from "../../utils/onboarding";
 
-const PASOS = ["Conecta belo", "Cada cobro", "Tus límites", "Tus gastos fijos", "Prueba tu mandato"];
+const PASOS = ["Conecta belo", "Cada cobro", "Tus límites", "Tus gastos fijos", "Prueba tus reglas"];
 
 const TITULOS: { titulo: string; bajada: string }[] = [
   { titulo: "Hola, soy tu agente. Ya veo tu cuenta de belo", bajada: "Trabajo con tus saldos reales. En los próximos pasos me dices qué puedo hacer con ellos." },
@@ -76,7 +78,7 @@ const PasoConectar = ({ alcancias, monedaLocal, alElegirMoneda }: {
             <span className='conexion-belo__modo'>{salud.datos.belo_modo === "mcp" ? "belo real" : "Simulador de belo"}</span>
           )}
         </div>
-        {saldos.error && <p className='tarea__texto'>{saldos.error} Puedes seguir igual y armar tu mandato.</p>}
+        {saldos.error && <p className='tarea__texto'>{saldos.error} Puedes seguir igual y armar tus reglas.</p>}
         {conectada && (
           <div className='conexion-belo__moneda'>
             <div className='conexion-belo__moneda-fila'>
@@ -88,9 +90,11 @@ const PasoConectar = ({ alcancias, monedaLocal, alElegirMoneda }: {
         )}
         {conectada && (
           <div className='conexion-belo__datos'>
-            <div className='conexion-belo__dato'><span>Dólares</span><strong className='cifra'>{usd ? formatearMonto(usd.disponible, usd.moneda) : "—"}</strong></div>
+            <div className='conexion-belo__dato'><span className='conexion-belo__etiqueta'><Bandera moneda='USD' tamano={18} />Dólares</span><strong className='cifra'>{usd ? formatearMonto(usd.disponible, usd.moneda) : "—"}</strong></div>
             <div className='conexion-belo__dato'>
-              <span key={`n-${monedaLocal}`} className='conexion-belo__cambia'>{describirCuenta(`cuenta_${monedaLocal.toLowerCase()}`, monedaLocal).nombre}</span>
+              <span key={`n-${monedaLocal}`} className='conexion-belo__cambia conexion-belo__etiqueta'>
+                <Bandera moneda={monedaLocal} tamano={18} />
+                {describirCuenta(`cuenta_${monedaLocal.toLowerCase()}`, monedaLocal).nombre}</span>
               <strong key={`v-${monedaLocal}`} className='cifra conexion-belo__cambia'>
                 {local ? formatearMonto(local.disponible, local.moneda) : formatearMonto(0, monedaLocal)}
               </strong>
@@ -113,7 +117,7 @@ const PasoConectar = ({ alcancias, monedaLocal, alElegirMoneda }: {
         <section className='panel lista-garantias'>
           <strong className='lista-garantias__titulo'>Lo que nunca hago sin ti</strong>
           <ul className='lista-garantias__lista'>
-            {["Mover plata fuera de tus reglas", "Pagar a una dirección que no esté en tu mandato", "Confirmar en belo por ti: eso siempre lo haces tú"]
+            {["Mover plata fuera de tus reglas", "Pagar a una dirección que no esté en tus reglas", "Confirmar en belo por ti: eso siempre lo haces tú"]
               .map((t) => <li key={t}><span className='tono--alerta'><Icono ok={false} /></span>{t}</li>)}
           </ul>
         </section>
@@ -126,7 +130,7 @@ const PasoConectar = ({ alcancias, monedaLocal, alElegirMoneda }: {
 
 const PasoPrueba = ({ borrador }: { borrador: Reglas }) => {
   const simulacion = useConsulta(() => inteligenciaService.simularMandato(prepararMandato(borrador)), undefined,
-    "No pude probar tu mandato. Intenta de nuevo en un momento.");
+    "No pude probar tus reglas. Intenta de nuevo en un momento.");
   const [probando, setProbando] = useState(false);
   const probar = async () => {
     setProbando(true);
@@ -170,7 +174,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
       marcarOnboardingCompleto();
       navegar("/");
     } catch (err) {
-      setError(getErrorMessage(err, "No se pudo guardar tu mandato. Intenta de nuevo."));
+      setError(getErrorMessage(err, "No se pudieron guardar tus reglas. Intenta de nuevo."));
       setGuardando(false);
     }
   };
@@ -180,6 +184,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
 
   return (
     <div className='bienvenida'>
+      <Cosmos />
       <header className='bienvenida__barra'>
         <span className='navbar__marca'><Marca /><span className='navbar__nombre'>Banca agéntica</span></span>
         <span className='bienvenida__paso'>Paso {paso} de {PASOS.length}</span>
@@ -191,7 +196,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
           <svg className='sonrisa' width='34' height='14' viewBox='0 0 34 14' fill='none' aria-hidden='true'>
             <path d='M3 3c3.6 5.6 8.2 8 14 8s10.4-2.4 14-8' stroke='currentColor' strokeWidth='4' strokeLinecap='round' />
           </svg>
-          <p className='riel__titulo'>Armemos tu mandato</p>
+          <p className='riel__titulo'>Armemos las reglas de BIA</p>
           <ol className='riel__pasos'>
             {PASOS.map((nombre, i) => (
               <li key={nombre} aria-current={i + 1 === paso ? "step" : undefined}
@@ -208,7 +213,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
               <rect className='riel__progreso-barra' width={(paso / PASOS.length) * 100} height='4' rx='2' />
             </svg>
           </div>
-          <p className='riel__nota'>Puedes cambiar todo después, en Tu mandato.</p>
+          <p className='riel__nota'>Puedes cambiar todo después, en Reglas de BIA.</p>
         </aside>
 
         <main className='bienvenida__contenido'>
@@ -236,7 +241,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
           <nav className='bienvenida__navegacion' aria-label='Navegación del asistente'>
             {paso > 1 ? <Link to={`/bienvenida/${paso - 1}`} className='boton boton--contorno'>Atrás</Link> : <span />}
             {paso < 4 && <Link to={`/bienvenida/${paso + 1}`} className='boton boton--primario boton--flecha'>Seguir<Flecha /></Link>}
-            {paso === 4 && <Link to='/bienvenida/5' className='boton boton--primario boton--flecha'>Probar mi mandato<Flecha /></Link>}
+            {paso === 4 && <Link to='/bienvenida/5' className='boton boton--primario boton--flecha'>Probar mis reglas<Flecha /></Link>}
             {paso === 5 && (
               <button type='button' className='boton boton--primario' disabled={guardando || alcanciasRepetidas(borrador)} onClick={() => void activar()}>
                 {guardando ? "Activando…" : "Guardar y activar mi agente"}
@@ -251,14 +256,14 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
 
 /** Onboarding de primera vez (/bienvenida/1…5): los bloques de Tu mandato, partidos en pasos. */
 const BienvenidaPage = () => {
-  const guardadas = useConsulta(reglasService.obtener, undefined, "No pude cargar tu mandato.");
+  const guardadas = useConsulta(reglasService.obtener, undefined, "No pude cargar tus reglas.");
   const alcancias = useConsulta(cuentaService.alcancias, undefined, "No pude leer tus alcancías de belo.");
   // La moneda de la cuenta: la del mandato si ya lo guardó; si no, donde tiene más saldo en belo.
   const cuenta = useConsulta(() => cuentaService.cotizaciones());
   if (!guardadas.datos || (cuenta.cargando && !cuenta.datos && !cuenta.error)) {
     return (
       <div className='bienvenida'>
-        {guardadas.error ? <p className='aviso aviso--error'>{guardadas.error}</p> : <div className='panel esqueleto esqueleto--alto' aria-label='Preparando tu mandato…' />}
+        {guardadas.error ? <p className='aviso aviso--error'>{guardadas.error}</p> : <div className='panel esqueleto esqueleto--alto' aria-label='Preparando tus reglas…' />}
       </div>
     );
   }

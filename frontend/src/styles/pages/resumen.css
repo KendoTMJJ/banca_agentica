@@ -154,7 +154,7 @@
 .saldos__fila {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-16);
   padding: 10px 0;
   border-bottom: 1px solid var(--line-panel);
@@ -165,6 +165,9 @@
 }
 
 .saldos__cuenta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
 }
 

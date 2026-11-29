@@ -143,9 +143,9 @@ class Explicacion(BaseModel):
 # ---------------------------------------------------------------- las reglas en lenguaje simple
 
 POR_QUE: dict[str, str] = {
-    "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tu mandato no reparte automáticamente.",
+    "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tus reglas no reparten automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
-    "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tu mandato.",
+    "ingresos.alcancia_distinta": "Tus impuestos y tu ahorro solo van a las alcancías que elegiste en tus reglas.",
     "reparto.dentro_del_sobrante": "Ahorra solo de lo que sobró después de impuestos, gastos fijos y colchón, como aprobaste.",
     "reparto.supera_el_sobrante": "El ahorro superaba lo que sobró después de impuestos, gastos fijos y colchón.",
     "reparto.sin_datos": "No se pudo calcular cuánto sobró: faltaba el saldo o la cotización.",
@@ -172,7 +172,7 @@ POR_QUE: dict[str, str] = {
     "seguridad.tope_diario": "Se superaba el tope diario de pagos automáticos.",
     "seguridad.sin_cotizacion": "No había una cotización verificada para revisar el tope.",
 }
-POR_QUE_GENERICO = "Lo decidió el motor de reglas según tu mandato."
+POR_QUE_GENERICO = "Lo decidió el motor según tus reglas."
 
 ETIQUETAS = {
     TipoOperacion.SEPARAR_IMPUESTOS: "Impuestos",
@@ -372,7 +372,7 @@ def frase_plantilla(op: Operacion, ingreso: Ingreso | None, decision: VisualDeci
     por_que = _inicial_minuscula(decision.por_que.rstrip("."))
     estado = op.estado
     if estado == EstadoOperacion.EJECUTADA:
-        quien = "Lo aprobaste tú" if decision.resultado == "requiere_aprobacion" else "Salió solo: está dentro de tu mandato"
+        quien = "Lo aprobaste tú" if decision.resultado == "requiere_aprobacion" else "Salió solo: está dentro de tus reglas"
         extra = ""
         if op.tipo == TipoOperacion.CONVERSION and (recibido := (op.resultado or {}).get("monto_recibido")):
             try:

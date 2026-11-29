@@ -26,15 +26,15 @@ CATALOGO: dict[str, tuple[Categoria, str, list[str]]] = {
                 ["El agente la vuelve a proponer en el próximo flujo, con una cotización nueva."]),
     "saldo_insuficiente": ("sin_saldo", "La confirmaste, pero en ese momento no alcanzaba el saldo. No se movió dinero.",
                            ["Cuando entre un cobro, el agente la vuelve a proponer.",
-                            "Puedes revisar el orden de prioridad de tus gastos fijos en tu mandato."]),
+                            "Puedes revisar el orden de prioridad de tus gastos fijos en tus reglas."]),
     "cotizacion_distinta_a_lo_aprobado": (
         "cotizacion_distinta", "Belo cotizó un monto distinto al aprobado y el agente no confirmó. No se movió dinero.",
         ["El agente la vuelve a proponer con una cotización nueva.",
-         "Si vuelve a pasar, conviene revisar el monto en tu mandato."]),
+         "Si vuelve a pasar, conviene revisar el monto en tus reglas."]),
     "cotizacion_vencida": ("cotizacion_vencida", "La cotización venció antes de confirmar. No se movió dinero.",
                            ["El agente la vuelve a proponer con una cotización nueva."]),
     "parametro_invalido": ("datos_invalidos", ("Belo no aceptó los datos de la operación (por ejemplo, el destino). "
-                           "No se movió dinero."), ["Revisa el destino de ese gasto fijo en tu mandato."]),
+                           "No se movió dinero."), ["Revisa el destino de ese gasto fijo en tus reglas."]),
     "cotizacion_sin_id": ("datos_invalidos", ("Belo devolvió una cotización incompleta y el agente no siguió. "
                           "No se movió dinero."), ["El agente la vuelve a proponer en el próximo flujo."]),
 }
@@ -65,8 +65,8 @@ def diagnosticar(op: Operacion) -> Diagnostico | None:
     if op.estado == EstadoOperacion.BLOQUEADA:
         return Diagnostico(
             operacion_id=op.id, estado=op.estado, categoria="bloqueada_por_mandato", se_movio_dinero="no",
-            que_paso=f"Tu mandato no lo permite ({op.regla_aplicada}). El motor de reglas la frenó antes de Belo.",
-            opciones=["Si quieres permitirlo, cambia esa regla en tu mandato."], codigo=op.regla_aplicada)
+            que_paso=f"Tus reglas no lo permiten ({op.regla_aplicada}). El motor de reglas la frenó antes de Belo.",
+            opciones=["Si quieres permitirlo, cambia esa regla en Reglas de BIA."], codigo=op.regla_aplicada)
     if op.estado != EstadoOperacion.FALLIDA:
         return None
 

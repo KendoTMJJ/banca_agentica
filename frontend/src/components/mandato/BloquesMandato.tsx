@@ -210,7 +210,7 @@ export const PanelEnPalabras = ({ reglas, alcancias }: { reglas: Reglas; alcanci
     <svg className='sonrisa' width='34' height='14' viewBox='0 0 34 14' fill='none' aria-hidden='true'>
       <path d='M3 3c3.6 5.6 8.2 8 14 8s10.4-2.4 14-8' stroke='currentColor' strokeWidth='4' strokeLinecap='round' />
     </svg>
-    <h2 id='titulo-en-palabras' className='en-palabras__titulo'>Tu mandato, en palabras</h2>
+    <h2 id='titulo-en-palabras' className='en-palabras__titulo'>Tus reglas, en palabras</h2>
     <ul className='en-palabras__lista'>
       {enPalabras(reglas, alcancias).map((frase) => <li key={frase}>{frase}</li>)}
     </ul>

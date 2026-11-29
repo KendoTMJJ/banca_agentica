@@ -11,7 +11,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12) var(--space-20);
-  background: var(--surface);
+  background: var(--surface-vidrio);
   border: 1px solid var(--line);
   border-radius: var(--radio-pill);
   padding: var(--space-8) var(--space-8) var(--space-8) 22px;
@@ -149,7 +149,9 @@
     grid-template-columns: repeat(5, 1fr);
     gap: var(--space-4);
     padding: 6px;
-    background: var(--surface);
+    background: var(--surface-vidrio);
+    -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+    backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
     border: 1px solid var(--line);
     border-radius: var(--radio-pill);
   }
@@ -184,5 +186,54 @@
 @media (max-width: 360px) {
   .navbar__nombre {
     display: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .navbar__barra {
+    -webkit-backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+    backdrop-filter: blur(var(--vidrio-desenfoque)) saturate(130%);
+  }
+
+  /* Siempre en una sola fila: logo, enlaces y conexión. Si falta espacio, se compacta
+     de a poco (menos aire entre enlaces, sin la tasa, sin el nombre) en vez de bajar
+     un enlace a otra línea. */
+  .navbar__barra,
+  .navbar__enlaces {
+    flex-wrap: nowrap;
+  }
+
+  .navbar__marca,
+  .conexion {
+    flex: none;
+  }
+
+  .navbar__enlaces {
+    min-width: 0;
+  }
+
+  .navbar__barra { column-gap: var(--space-16); }
+  .navbar__enlace { padding-inline: var(--space-16); }
+}
+
+/* Escritorio justo: los enlaces se acercan */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .navbar__barra { column-gap: var(--space-12); }
+  .navbar__enlace { padding-inline: 14px; }
+}
+
+/* Laptop: la tasa se va (sigue en el Resumen) */
+@media (min-width: 761px) and (max-width: 1190px) {
+  .conexion__tasa { display: none; }
+}
+
+/* Tablet: solo el logo y el punto de estado; el texto lo siguen leyendo los lectores de pantalla */
+@media (min-width: 761px) and (max-width: 1020px) {
+  .navbar__nombre { display: none; }
+  .navbar__enlace { padding-inline: 10px; }
+  .conexion {
+    gap: 0;
+    padding: 12px;
+    font-size: 0;
   }
 }

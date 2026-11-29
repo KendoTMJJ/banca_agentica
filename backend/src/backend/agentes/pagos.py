@@ -115,7 +115,7 @@ def proponer_pagos(
         if gasto.destino is None:
             avisos.append(
                 f"No propongo el pago de {gasto.comercio}: falta a dónde pagarlo. "
-                "Elegí el destino en tu mandato (alias, CBU, CVU, belotag o mail).")
+                "Elige el destino en tus reglas (alias, CBU, CVU, belotag o mail).")
             continue
         origen = cuenta_operativa(gasto.moneda)
         if origen is None:
@@ -134,7 +134,7 @@ def proponer_pagos(
                 destino=f"{PREFIJO_COMERCIO}{gasto.comercio}",
                 motivo=(
                     f"Pago tu gasto fijo de {gasto.comercio} de este mes: {gasto.monto} {gasto.moneda}, "
-                    f"desde {origen} a {gasto.destino.direccion} ({gasto.destino.tipo}), según tu mandato."
+                    f"desde {origen} a {gasto.destino.direccion} ({gasto.destino.tipo}), según tus reglas."
                 ),
             )
         )
@@ -181,14 +181,14 @@ def _leer_orden(estado: dict, avisos: list[str]) -> list[str] | None:
         return None
     if not isinstance(plan, dict):
         avisos.append(
-            "El plan del planificador llegó con un formato inválido: pago por la prioridad de tu mandato.")
+            "El plan del planificador llegó con un formato inválido: pago por la prioridad de tus reglas.")
         return None
     orden = plan.get("orden_pagos")
     if orden is None:
         return None
     if not isinstance(orden, list) or not all(isinstance(c, str) for c in orden):
         avisos.append(
-            "El orden de pagos del plan llegó con un formato inválido: pago por la prioridad de tu mandato.")
+            "El orden de pagos del plan llegó con un formato inválido: pago por la prioridad de tus reglas.")
         return None
     return orden
 

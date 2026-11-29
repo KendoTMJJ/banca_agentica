@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { TIPOS_DESTINO } from "../../interfaces/reglas/reglas.interface";
 import type { GastoFijo, MontoConMoneda, TipoDestino } from "../../interfaces/reglas/reglas.interface";
 import { formatearMonto } from "../../utils/formato";
+import Bandera from "../shared/Bandera";
 import { nombreGasto } from "../../utils/mandato";
 
 /**
@@ -156,6 +157,7 @@ export const TarjetaGasto = ({ indice, gasto, abierto, alAlternar, alCambiar, al
         </span>
         <span className='gasto__derecha'>
           <span key={`${gasto.monto}${gasto.moneda}`} className='gasto__monto cifra'>
+            <Bandera moneda={gasto.moneda} tamano={18} />
             {Number.isFinite(monto) && monto > 0 ? formatearMonto(monto, gasto.moneda) : "Sin monto"}
           </span>
           <span className={`gasto__prioridad ${gasto.prioridad <= 2 ? "gasto__prioridad--alta" : ""}`}>Prioridad {gasto.prioridad}</span>
@@ -200,7 +202,7 @@ export const TarjetaGasto = ({ indice, gasto, abierto, alAlternar, alCambiar, al
         <div className='gasto__pie'>
           {confirmarQuitar ? (
             <>
-              <span className='campo-mandato__ayuda'>¿Quitar {nombre || "este gasto"} de tu mandato?</span>
+              <span className='campo-mandato__ayuda'>¿Quitar {nombre || "este gasto"} de tus reglas?</span>
               <button type='button' className='boton boton--contorno boton--chico gasto__quitar' onClick={alQuitar}>Sí, quitar</button>
               <button type='button' className='boton boton--fantasma boton--chico' onClick={() => setConfirmarQuitar(false)}>Cancelar</button>
             </>
@@ -275,7 +277,9 @@ export const ElegirMoneda = ({ etiqueta, valor, alCambiar }: { etiqueta: string;
     {MONEDAS_LOCALES.map(([m, pais]) => (
       <button key={m} type='button' role='radio' aria-checked={m === valor}
               className={`segmentado__opcion ${m === valor ? "segmentado__opcion--activa" : ""}`} onClick={() => alCambiar(m)}>
-        <span className='segmentado__codigo'>{m}</span> {pais}
+        <Bandera moneda={m} />
+        <span className='segmentado__codigo'>{m}</span>
+        <span>{pais}</span>
       </button>
     ))}
   </div>
