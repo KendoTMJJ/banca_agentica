@@ -314,7 +314,11 @@ def validar_plan(
 
 
 def _ya_tiene_propuestas(ingreso_id: str) -> bool:
-    return any(obtener_por_clave(clave_de_intencion(tipo, "", ingreso_id)) for tipo in TIPOS_POR_INGRESO)
+    ingresos = obtener_reglas().ingresos
+    claves = [clave_de_intencion(tipo, "", ingreso_id) for tipo in TIPOS_POR_INGRESO]
+    claves += [clave_de_intencion("separar_impuestos", "", ingreso_id, o.alcancia) for o in ingresos.obligaciones]
+    claves += [clave_de_intencion("ahorro_rendimiento", "", ingreso_id, b.alcancia) for b in ingresos.bolsillos]
+    return any(obtener_por_clave(clave) for clave in claves)
 
 
 def planificar(

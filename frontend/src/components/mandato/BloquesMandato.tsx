@@ -1,9 +1,8 @@
 import { useState } from "react";
 import type { Alcancia } from "../../interfaces/cuenta/cuenta.interface";
 import type { GastoFijo, MontoConMoneda, Reglas, TipoDestino } from "../../interfaces/reglas/reglas.interface";
-import { formatearMonto, formatearPorcentaje } from "../../utils/formato";
-import { alcanciasRepetidas, enPalabras } from "../../utils/mandato";
-import { ElegirMoneda, TarjetaGasto, TarjetaLimite, TarjetaPorcentaje } from "./TarjetasMandato";
+import { enPalabras } from "../../utils/mandato";
+import { ElegirMoneda, TarjetaGasto, TarjetaLimite } from "./TarjetasMandato";
 
 /**
  * Bloques del mandato (mandato.dc.html). Son los mismos en /mandato y en el onboarding
@@ -13,88 +12,21 @@ import { ElegirMoneda, TarjetaGasto, TarjetaLimite, TarjetaPorcentaje } from "./
 export type Cambiar = (cambio: (r: Reglas) => void) => void;
 
 
-const Check = () => (
-  <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='3'
-       strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
-    <path d='M5 12l5 5 9-10' />
-  </svg>
-);
-
-// ─── Campos ──────────────────────────────────────────────────────────────────────────────────
-
-/** Tarjetas seleccionables con las alcancías de belo (un grupo de radios). */
-const ElegirAlcancia = ({ nombre, leyenda, valor, alcancias, alCambiar }: {
-  nombre: string; leyenda: string; valor: string; alcancias: Alcancia[]; alCambiar: (id: string) => void;
-}) => (
-  <fieldset className='alcancias'>
-    <legend className='campo-mandato__etiqueta alcancias__leyenda'>{leyenda}</legend>
-    <div className='alcancias__opciones'>
-      {alcancias.map((a) => {
-        const elegida = a.id === valor;
-        const rinde = a.rendimiento ? ` · rinde ${formatearPorcentaje(a.rendimiento.replace("%", ""))} anual` : "";
-        return (
-          <label key={a.id} className={`alcancia ${elegida ? "alcancia--elegida" : ""}`}>
-            <input type='radio' name={nombre} value={a.id} checked={elegida} className='alcancia__radio'
-                   onChange={() => alCambiar(a.id)} />
-            {elegida ? <span className='alcancia__marca'><Check /></span> : <span className='alcancia__circulo' aria-hidden='true' />}
-            <span className='alcancia__texto'>
-              <strong>{a.nombre ?? `Alcancía ${a.id}`}</strong>
-              <span className='alcancia__saldo cifra'>
-                {a.saldo != null && a.moneda ? formatearMonto(a.saldo, a.moneda) : "Sin saldo leído"}{rinde}
-              </span>
-            </span>
-          </label>
-        );
-      })}
-    </div>
-  </fieldset>
-);
 
 // ─── Cada cobro ──────────────────────────────────────────────────────────────────────────────
 
-export const BloqueCobro = ({ reglas, cambiar, alcancias, errorAlcancias }: {
-  reglas: Reglas; cambiar: Cambiar; alcancias: Alcancia[] | null; errorAlcancias: string | null;
-}) => {
-  const r = reglas;
-  const hayAlcancias = Boolean(alcancias && alcancias.length > 0);
-  const [impuestosAbierto, setImpuestosAbierto] = useState(false);
-  return (
-    <section className='panel bloque-mandato' aria-labelledby='bloque-cobro'>
-      <h2 id='bloque-cobro' className='bloque-mandato__titulo'>Cada cobro</h2>
-
-      <TarjetaPorcentaje id='mandato-impuestos' titulo='Para impuestos' significado='Siempre exacto. La IA nunca decide este número.'
-                         valor={r.ingresos.porcentaje_impuestos} abierto={impuestosAbierto}
-                         alAlternar={() => setImpuestosAbierto((v) => !v)}
-                         alCambiar={(v) => cambiar((x) => { x.ingresos.porcentaje_impuestos = v; })} />
-
-      {hayAlcancias ? (
-        <>
-          <div className='campo-mandato'>
-            <ElegirAlcancia nombre='alcancia-impuestos' leyenda='¿En qué alcancía de belo van los impuestos?'
-                            valor={r.ingresos.alcancia_impuestos} alcancias={alcancias!}
-                            alCambiar={(id) => cambiar((x) => { x.ingresos.alcancia_impuestos = id; })} />
-            <span className={`campo-mandato__ayuda ${alcanciasRepetidas(r) ? "campo-mandato__ayuda--falta" : ""}`} role='status'>
-              {alcanciasRepetidas(r) ? "Esta alcancía ya la usa uno de tus bolsillos: elige otra para los impuestos."
-                : "Solo para impuestos: tus bolsillos van cada uno a su propia alcancía."}
-            </span>
-          </div>
-        </>
-      ) : (
-        <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>
-          {errorAlcancias ? "No pude leer tus alcancías de belo. Vuelve a intentarlo en un momento."
-            : alcancias ? "No tienes alcancías en belo: crea una para impuestos y una por cada bolsillo, y vuelve aquí."
-            : "Leyendo tus alcancías de belo…"}
-        </p>
-      )}
-
-      <div className='campo-mandato'>
-        <span className='campo-mandato__etiqueta'>Tu moneda local</span>
-        <ElegirMoneda etiqueta='Tu moneda local' valor={r.moneda_local} alCambiar={(m) => cambiar((x) => { x.moneda_local = m; })} />
-        <span className='campo-mandato__ayuda'>Convierto a esta moneda lo justo para tus gastos fijos.</span>
-      </div>
-    </section>
-  );
-};
+/** Lo único fijo de cada cobro: en qué moneda vives. Lo que se aparta lo decides en "Tus apartados". */
+export const BloqueCobro = ({ reglas, cambiar }: { reglas: Reglas; cambiar: Cambiar }) => (
+  <section className='panel bloque-mandato' aria-labelledby='bloque-cobro'>
+    <h2 id='bloque-cobro' className='bloque-mandato__titulo'>Cada cobro</h2>
+    <div className='campo-mandato'>
+      <span className='campo-mandato__etiqueta'>Tu moneda local</span>
+      <ElegirMoneda etiqueta='Tu moneda local' valor={reglas.moneda_local}
+                    alCambiar={(m) => cambiar((x) => { x.moneda_local = m; })} />
+      <span className='campo-mandato__ayuda'>Convierto a esta moneda lo justo para tus gastos fijos.</span>
+    </div>
+  </section>
+);
 
 // ─── Límites ─────────────────────────────────────────────────────────────────────────────────
 

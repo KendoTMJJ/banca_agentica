@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BloqueBolsillos } from "../../components/mandato/Bolsillos";
+import { BloqueApartados } from "../../components/mandato/Bolsillos";
 import { BloqueCobro, BloqueGastos, BloqueLimites, PanelEnPalabras } from "../../components/mandato/BloquesMandato";
 import SimulacionMandato from "../../components/mandato/SimulacionMandato";
 import { useConsulta } from "../../hooks/useConsulta";
@@ -9,7 +9,7 @@ import { cuentaService } from "../../services/cuenta.service";
 import { inteligenciaService } from "../../services/inteligencia.service";
 import { reglasService } from "../../services/reglas.service";
 import { getErrorMessage } from "../../utils/getErrorMessage";
-import { prepararMandato, problemaBolsillos } from "../../utils/mandato";
+import { prepararMandato, problemaApartados } from "../../utils/mandato";
 
 const firma = (r: Reglas) => JSON.stringify(prepararMandato(r));
 
@@ -33,7 +33,7 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
   const [probando, setProbando] = useState(false);
 
   const hayCambios = firma(borrador) !== firma(guardadas);
-  const repetidas = problemaBolsillos(borrador) !== null;
+  const repetidas = problemaApartados(borrador) !== null;
 
   const cambiar = (cambio: (r: Reglas) => void) => {
     setBorrador((previo) => {
@@ -86,8 +86,8 @@ const EditorMandato = ({ guardadas, alGuardar, alcancias, errorAlcancias }: Prop
 
       <div className='mandato__columnas'>
         <div className='mandato__bloques'>
-          <BloqueCobro reglas={borrador} cambiar={cambiar} alcancias={alcancias} errorAlcancias={errorAlcancias} />
-          <BloqueBolsillos reglas={borrador} cambiar={cambiar} alcancias={alcancias} />
+          <BloqueCobro reglas={borrador} cambiar={cambiar} />
+          <BloqueApartados reglas={borrador} cambiar={cambiar} alcancias={alcancias} errorAlcancias={errorAlcancias} />
           <BloqueLimites reglas={borrador} cambiar={cambiar} />
           <BloqueGastos reglas={borrador} cambiar={cambiar} />
         </div>

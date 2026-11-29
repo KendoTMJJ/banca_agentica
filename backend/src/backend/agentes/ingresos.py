@@ -5,7 +5,7 @@ moneda del ingreso (``cuenta_de_ingreso``: USD → ``cuenta_usd``, COP → ``cue
 cualquier moneda de Belo del mandato (``MONEDAS_DE_INGRESO``: USD, USDC y las 7 monedas locales):
 
 1. ``separar_impuestos``: el porcentaje del mandato, en la moneda del ingreso, a la alcancía de
-   impuestos del mandato (``reglas.ingresos.alcancia_impuestos``). Nunca lo elige el plan.
+   obligación del mandato (``reglas.ingresos.obligaciones``). Nunca lo elige el plan.
 2. ``conversion`` a moneda local, SOLO si el ingreso es en dólares (USD o USDC: Belo convierte
    desde dólares): lo que eligió el planificador, como máximo lo que falta para los gastos fijos
    del mes (sin bajar del colchón de la cuenta de origen); sin plan, todo eso.
@@ -227,20 +227,21 @@ def proponer_operaciones_ingreso(
             )
         )
 
-    # 1. Impuestos.
-    porcentaje = reglas.ingresos.porcentaje_impuestos
-    impuestos = calcular_porcentaje(base, porcentaje)
-    if impuestos == 0 and porcentaje > 0:
-        avisos.append(
-            f"El {_texto_porcentaje(porcentaje)}% de este ingreso de {base} {moneda} redondea a 0.00: "
-            "no aparto impuestos; si llegan varios cobros así, conviene apartarlos a mano."
-        )
-    if impuestos > 0:
+    # 1. Obligaciones (impuestos, una cuota…): cada una con su porcentaje exacto, a su alcancía.
+    for obligacion in reglas.ingresos.obligaciones:
+        porcentaje = obligacion.porcentaje
+        monto_obligacion = calcular_porcentaje(base, porcentaje)
+        if monto_obligacion == 0:
+            avisos.append(
+                f"El {_texto_porcentaje(porcentaje)}% de este ingreso de {base} {moneda} para «{obligacion.nombre}» "
+                "redondea a 0.00: no lo aparto; si llegan varios cobros así, conviene apartarlo a mano."
+            )
+            continue
         proponer(
             TipoOperacion.SEPARAR_IMPUESTOS,
-            impuestos,
-            reglas.ingresos.alcancia_impuestos,
-            f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} {moneda} para impuestos, "
+            monto_obligacion,
+            obligacion.alcancia,
+            f"Aparto el {_texto_porcentaje(porcentaje)}% del ingreso de {base} {moneda} para «{obligacion.nombre}», "
             "según tu regla.",
         )
 
@@ -381,11 +382,16 @@ def _guardar(operaciones: list[Operacion], ingreso_id: str, avisos: list[str]) -
             if existente is not None:
                 avisos.append(f"Ya había una propuesta de {op.tipo.value} para este ingreso; se mantiene la original.")
                 guardadas.append(existente)
-    propuestos = {op.tipo for op in operaciones}
     # Solo los tipos de este agente: el ahorro del ingreso lo crea el agente de reparto.
-    for tipo in sorted(TIPOS_DE_ESTE_AGENTE - propuestos):
-        previa = obtener_por_clave(clave_de_intencion(tipo, "", ingreso_id))
-        if previa is not None:
+    propuestas = {op.clave_idempotencia for op in operaciones}
+    claves = [clave_de_intencion(TipoOperacion.CONVERSION.value, "", ingreso_id)] + [
+        clave_de_intencion(TipoOperacion.SEPARAR_IMPUESTOS.value, "", ingreso_id, o.alcancia)
+        for o in obtener_reglas().ingresos.obligaciones]
+    for clave in claves:
+        if clave in propuestas:
+            continue
+        previa = obtener_por_clave(clave)
+        if previa is not None and all(g.id != previa.id for g in guardadas):
             guardadas.append(previa)
     return guardadas
 

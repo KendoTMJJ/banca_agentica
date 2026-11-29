@@ -44,13 +44,26 @@ export interface Bolsillo {
 }
 
 export const MAX_BOLSILLOS = 6;
+export const MAX_OBLIGACIONES = 4;
+
+/**
+ * Un apartado obligatorio: un % exacto de cada cobro a una alcancía (impuestos, una cuota…). Se
+ * aparta antes que todo y la IA nunca decide este número. Solo existe si la persona lo agrega.
+ */
+export interface Obligacion {
+  /** Lo asigna el backend a partir del nombre si llega vacío. */
+  id: string;
+  nombre: string;
+  /** 0 < porcentaje ≤ 100, como texto. */
+  porcentaje: string;
+  alcancia: string;
+}
 
 export interface Reglas {
   moneda_local: string;
   ingresos: {
-    porcentaje_impuestos: string;
-    /** Id de la alcancía de belo de los impuestos (la persona mueve la plata; el agente lo verifica). */
-    alcancia_impuestos: string;
+    /** Apartados de cada cobro: obligaciones (% exacto) y bolsillos (los recomienda el agente). */
+    obligaciones: Obligacion[];
     bolsillos: Bolsillo[];
     [extra: string]: unknown;
   };

@@ -513,6 +513,64 @@
 
 .gastos-tarjetas__agregar:disabled .gastos-tarjetas__mas { transform: none; }
 
+/* Tus apartados: dos grupos (obligaciones y bolsillos) dentro del mismo bloque */
+.apartados__grupo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.apartados__grupo + .apartados__grupo {
+  padding-top: var(--space-20);
+  border-top: 1px solid var(--line-panel);
+}
+
+.apartados__cabeza {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.apartados__titulo {
+  margin: 0;
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-semibold);
+}
+
+.apartados__explica {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.apartados__agregar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.obligacion__icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--hecho);
+  transition: transform 180ms ease;
+}
+
+.desplegable:hover .obligacion__icono { transform: scale(1.05); }
+
+.obligacion__etiqueta { color: var(--hecho); }
+
+.obligacion__porcentaje {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+
 .bienvenida__bloques {
   display: flex;
   flex-direction: column;

@@ -143,11 +143,11 @@ class Explicacion(BaseModel):
 # ---------------------------------------------------------------- las reglas en lenguaje simple
 
 POR_QUE: dict[str, str] = {
-    "ingresos.porcentaje_impuestos": "Tus impuestos se apartan con el porcentaje exacto de tus reglas.",
+    "ingresos.porcentaje_impuestos": "Tus obligaciones se apartan con el porcentaje exacto de tus reglas.",
     "ingresos.porcentaje_ahorro": "Lo de tus bolsillos sale de un ingreso registrado y lo decides tú.",
     "ingresos.moneda_distinta": "El ingreso llegó en una moneda que tus reglas no reparten automáticamente.",
     "ingresos.ya_repartido": "Este ingreso ya se repartió antes; no se aparta dos veces.",
-    "ingresos.alcancia_distinta": "Tus impuestos y tus bolsillos solo van a las alcancías que elegiste en tus reglas.",
+    "ingresos.alcancia_distinta": "Tus obligaciones y tus bolsillos solo van a las alcancías que elegiste en tus reglas.",
     "reparto.dentro_del_sobrante": "Ahorra solo de lo que sobró después de impuestos, gastos fijos y colchón, como aprobaste.",
     "reparto.supera_el_sobrante": "Lo de tus bolsillos superaba lo que sobró después de impuestos, gastos fijos y colchón.",
     "reparto.sin_datos": "No se pudo calcular cuánto sobró: faltaba el saldo o la cotización.",
@@ -323,8 +323,19 @@ def nombre_bolsillo(alcancia: str) -> str | None:
     return bolsillo.nombre if bolsillo else None
 
 
+def nombre_obligacion(alcancia: str) -> str | None:
+    """Nombre de la obligación de esa alcancía según las reglas vigentes."""
+    try:
+        obligacion = obtener_reglas().ingresos.obligacion_de_alcancia(alcancia)
+    except Exception:  # noqa: BLE001 — una explicación nunca falla por las reglas
+        return None
+    return obligacion.nombre if obligacion else None
+
+
 def _etiqueta(op: Operacion) -> str:
     if op.tipo == TipoOperacion.AHORRO_RENDIMIENTO and (nombre := nombre_bolsillo(op.destino)):
+        return nombre
+    if op.tipo == TipoOperacion.SEPARAR_IMPUESTOS and (nombre := nombre_obligacion(op.destino)):
         return nombre
     return ETIQUETAS[op.tipo]
 
@@ -371,13 +382,18 @@ def visual_cambios(operaciones: list[Operacion]) -> VisualCambios | None:
 # ---------------------------------------------------------------- frases de plantilla
 
 
+def _para_obligacion(op: Operacion) -> str:
+    nombre = nombre_obligacion(op.destino)
+    return f"«{nombre}»" if nombre else "impuestos"
+
+
 def _accion(op: Operacion, ingreso: Ingreso | None) -> str:
     monto = f"{_num(op.monto)} {op.moneda.value}"
     pct = _pct(op.monto, ingreso.monto) if ingreso else None
     del_ingreso = f" ({_num(pct)}% de tu ingreso)" if pct is not None else ""
     bolsillo = nombre_bolsillo(op.destino) if op.tipo == TipoOperacion.AHORRO_RENDIMIENTO else None
     return {
-        TipoOperacion.SEPARAR_IMPUESTOS: f"apartar {monto} para impuestos{del_ingreso}",
+        TipoOperacion.SEPARAR_IMPUESTOS: f"apartar {monto} para {_para_obligacion(op)}{del_ingreso}",
         TipoOperacion.AHORRO_RENDIMIENTO: (f"guardar {monto} en tu bolsillo «{bolsillo}»{del_ingreso}" if bolsillo
                                            else f"guardar {monto} en tus bolsillos{del_ingreso}"),
         TipoOperacion.CONVERSION: f"convertir {monto} a {op.moneda_destino.value if op.moneda_destino else 'moneda local'} "
