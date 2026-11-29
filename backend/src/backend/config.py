@@ -295,6 +295,12 @@ def historial_semilla() -> bool:
     return booleano("HISTORIAL_SEMILLA", False)
 
 
+def meses_minimos_historial() -> int:
+    """Meses con pago para tratar a un cliente como habitual y para comparar meses (consultor,
+    simulador, cobros esperados). 2 en producción; 1 para probar la demo con poco historial."""
+    return entero("MESES_MINIMOS_HISTORIAL", 2, minimo=1, maximo=12)
+
+
 def permitir_cotizacion_respaldo() -> bool:
     """true: la tasa de respaldo se trata como confiable (por defecto, lo que dependa de ella pide aprobación)."""
     return booleano("PERMITIR_COTIZACION_RESPALDO", False)
