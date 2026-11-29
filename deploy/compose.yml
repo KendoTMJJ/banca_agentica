@@ -1,0 +1,70 @@
+# Despliegue del backend en una VPS (AWS EC2) con Docker. Ver deploy/README.md.
+#
+#   cd deploy && cp .env.example .env   (y completarlo)
+#   docker compose up -d --build
+#
+# - backend: la API. Sin puertos públicos: solo Caddy la alcanza, por la red interna.
+# - caddy:   HTTPS automático (Let's Encrypt) para ${DOMINIO} y proxy al backend.
+# - duckdns: mantiene ${DOMINIO} apuntando a la IP pública de la VPS (por si cambia al reiniciar).
+
+name: banca-agentica
+
+services:
+  backend:
+    build:
+      context: ../backend
+    image: banca-agentica-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RUTA_DATOS: /datos
+      API_RECARGAR: "false"
+    volumes:
+      - datos:/datos                 # bases por persona, checkpoints, sesiones y llaves: NO borrar
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/salud', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"                      # Let's Encrypt (desafío HTTP) y redirección a HTTPS
+      - "443:443"
+      - "443:443/udp"                # HTTP/3
+    environment:
+      DOMINIO: ${DOMINIO:?Falta DOMINIO en deploy/.env}
+      CORREO_ACME: ${CORREO_ACME:?Falta CORREO_ACME en deploy/.env (aviso de Let's Encrypt)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_datos:/data            # certificados: si se borran, se vuelven a pedir
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:latest
+    restart: unless-stopped
+    environment:
+      SUBDOMAINS: ${DUCKDNS_SUBDOMINIO:?Falta DUCKDNS_SUBDOMINIO en deploy/.env}
+      TOKEN: ${DUCKDNS_TOKEN:?Falta DUCKDNS_TOKEN en deploy/.env}
+      UPDATE_IP: ipv4
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      LOG_FILE: "false"
+
+volumes:
+  datos:
+  caddy_datos:
+  caddy_config:
