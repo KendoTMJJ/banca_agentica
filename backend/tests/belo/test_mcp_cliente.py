@@ -215,7 +215,7 @@ def test_sin_login_avisa_como_conectarse(monkeypatch, tmp_path):
     from backend.belo import mcp
 
     monkeypatch.setattr(mcp, "ARCHIVO_TOKENS", tmp_path / "no-existe.json")
-    with pytest.raises(ErrorBeloNoDisponible, match="mcp_conexion"):
+    with pytest.raises(ErrorBeloNoDisponible, match="inicia sesión desde la app"):
         ClienteBeloMCP(exigir_login=True).obtener_saldos()
 
 

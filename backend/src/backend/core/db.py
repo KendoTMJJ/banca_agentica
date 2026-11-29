@@ -6,15 +6,19 @@ concurrentes sin errores de "database is locked".
 """
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from backend import config
+from backend import config, contexto
 
 RAIZ_BACKEND = config.RAIZ_BACKEND
 
 _ruta: Path | None = None
+# Bases de usuario ya creadas en este proceso (la de cada persona se crea al primer uso).
+_inicializadas: set[Path] = set()
+_candado_inicializar = threading.Lock()
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS operaciones (
@@ -113,7 +117,9 @@ CREATE TABLE IF NOT EXISTS belotag_de_ingreso (
 
 
 def ruta_bd() -> Path:
-    if _ruta is not None:
+    """La base del usuario actual (``datos/usuarios/<id>/banca.sqlite``) o, sin usuario, la de siempre.
+    ``configurar_bd`` (pruebas) manda solo sin usuario: con usuario, cada uno siempre en su carpeta."""
+    if _ruta is not None and contexto.usuario() is None:
         return _ruta
     return config.ruta_bd()
 
@@ -125,9 +131,7 @@ def configurar_bd(ruta: str | Path) -> None:
 
 
 @contextmanager
-def conexion() -> Iterator[sqlite3.Connection]:
-    """Conexión en modo autocommit. Para transacciones explícitas: BEGIN IMMEDIATE ... COMMIT."""
-    ruta = ruta_bd()
+def _abrir(ruta: Path) -> Iterator[sqlite3.Connection]:
     ruta.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(ruta, isolation_level=None, timeout=5)
     con.row_factory = sqlite3.Row
@@ -137,6 +141,28 @@ def conexion() -> Iterator[sqlite3.Connection]:
         yield con
     finally:
         con.close()
+
+
+def _asegurar_esquema(ruta: Path) -> None:
+    """La base de un usuario nuevo se crea con todas sus tablas la primera vez que se abre."""
+    if contexto.usuario() is None or ruta in _inicializadas:
+        return
+    with _candado_inicializar:
+        if ruta in _inicializadas:
+            return
+        with _abrir(ruta) as con:
+            con.executescript(ESQUEMA)
+            _migrar(con)
+        _inicializadas.add(ruta)
+
+
+@contextmanager
+def conexion() -> Iterator[sqlite3.Connection]:
+    """Conexión en modo autocommit. Para transacciones explícitas: BEGIN IMMEDIATE ... COMMIT."""
+    ruta = ruta_bd()
+    _asegurar_esquema(ruta)
+    with _abrir(ruta) as con:
+        yield con
 
 
 @contextmanager
@@ -154,9 +180,12 @@ def transaccion() -> Iterator[sqlite3.Connection]:
 
 def inicializar_bd() -> None:
     """Crea las tablas si no existen. Se llama al arrancar la API y en las pruebas."""
-    with conexion() as con:
+    ruta = ruta_bd()
+    with _abrir(ruta) as con:
         con.executescript(ESQUEMA)
         _migrar(con)
+    if contexto.usuario() is not None:
+        _inicializadas.add(ruta)
 
 
 TABLAS_DE_DATOS = ("bitacora", "ejecuciones_operacion", "operaciones", "ingresos", "reglas", "analisis", "conciliaciones",
