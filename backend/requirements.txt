@@ -65,6 +65,7 @@ httpx==0.29.0
     #   langchain-core
     #   langgraph-sdk
     #   mcp
+    #   ollama
 httpx-sse==0.4.3
     # via mcp
 httpx2==2.16.2
@@ -94,6 +95,7 @@ langchain-core==1.8.5
     #   langchain
     #   langchain-google-genai
     #   langchain-mcp-adapters
+    #   langchain-ollama
     #   langgraph
     #   langgraph-checkpoint
     #   langgraph-prebuilt
@@ -101,6 +103,8 @@ langchain-core==1.8.5
 langchain-google-genai==4.5.3
     # via backend
 langchain-mcp-adapters==0.3.2
+    # via backend
+langchain-ollama==1.2.0
     # via backend
 langchain-protocol==0.0.22
     # via
@@ -125,6 +129,8 @@ langsmith==0.16.2
     # via langchain-core
 mcp==1.30.0
     # via langchain-mcp-adapters
+ollama==0.6.3
+    # via langchain-ollama
 opentelemetry-api==1.45.2
     # via fastapi
 orjson==3.13.0
@@ -154,6 +160,7 @@ pydantic==2.14.4
     #   langgraph
     #   langsmith
     #   mcp
+    #   ollama
     #   pydantic-settings
 pydantic-core==2.50.5
     # via pydantic

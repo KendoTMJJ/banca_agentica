@@ -175,14 +175,37 @@ def origenes_cors() -> list[str]:
 # ---------------------------------------------------------------- LLM
 
 
+def solo_del_agente(nombre: str, agente: str | None) -> str | None:
+    """Solo <NOMBRE>_<AGENTE> (p. ej. MODELO_LLM_EXPLICADOR), sin caer en la general. "mi agente" → MI_AGENTE."""
+    if not agente:
+        return None
+    return _crudo(f"{nombre}_{re.sub(r'\W+', '_', agente).strip('_').upper()}")
+
+
 def por_agente(nombre: str, agente: str | None) -> str | None:
-    """<NOMBRE>_<AGENTE> (p. ej. MODELO_LLM_EXPLICADOR) gana sobre <NOMBRE>. "mi agente" → MI_AGENTE."""
-    if agente:
-        sufijo = re.sub(r"\W+", "_", agente).strip("_").upper()
-        propia = _crudo(f"{nombre}_{sufijo}")
-        if propia:
-            return propia
-    return _crudo(nombre)
+    """<NOMBRE>_<AGENTE> (p. ej. MODELO_LLM_EXPLICADOR) gana sobre <NOMBRE>."""
+    return solo_del_agente(nombre, agente) or _crudo(nombre)
+
+
+def llm_usar() -> str | None:
+    """Interruptor rápido: "local" o "nube" eligen LLM_MODELO_LOCAL o LLM_MODELO_NUBE. Sin él, MODELO_LLM."""
+    valor = _crudo("LLM_USAR")
+    if valor is None:
+        return None
+    if valor.lower() in {"local", "nube"}:
+        return valor.lower()
+    _invalido("LLM_USAR", None)
+    return None
+
+
+def modelo_llm_general() -> str | None:
+    """El modelo de todos los agentes: el que elige LLM_USAR o, sin interruptor, MODELO_LLM."""
+    usar = llm_usar()
+    if usar == "local":
+        return _crudo("LLM_MODELO_LOCAL")
+    if usar == "nube":
+        return _crudo("LLM_MODELO_NUBE")
+    return _crudo("MODELO_LLM")
 
 
 def llm_timeout_por_defecto() -> float:
@@ -192,6 +215,26 @@ def llm_timeout_por_defecto() -> float:
 def llm_reintentos() -> int:
     """Intentos del cliente del proveedor. 1 = sin reintentos (el respaldo cubre las fallas)."""
     return entero("LLM_REINTENTOS", 1, minimo=1, maximo=10)
+
+
+def ollama_url() -> str:
+    """Dónde corre Ollama (modelos locales, ``MODELO_LLM=ollama:<modelo>``)."""
+    return texto("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+
+
+def ollama_contexto() -> int | None:
+    """Tokens de contexto que se piden a Ollama. None = el de Ollama (suele ser corto para el planificador)."""
+    return entero("OLLAMA_CONTEXTO", 0, minimo=0) or None
+
+
+def ollama_razonar() -> bool | None:
+    """Modo de pensar de los modelos que lo tienen (qwen3, deepseek-r1…). None = no se envía (el del modelo)."""
+    return None if _crudo("OLLAMA_RAZONAR") is None else booleano("OLLAMA_RAZONAR", False)
+
+
+def ollama_timeout() -> float:
+    """Segundos máximos para un modelo local: tarda más que la nube y el primer uso lo carga en memoria."""
+    return numero("OLLAMA_TIMEOUT", 120.0, minimo=0.001)
 
 
 def explicador_cache() -> int:
