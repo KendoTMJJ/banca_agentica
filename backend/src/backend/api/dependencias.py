@@ -99,7 +99,19 @@ def obtener_flujo() -> Flujo:
 
 
 def obtener_cliente_belo() -> ClienteBelo:
+    """El cliente de Belo del usuario de la petición (lo fija ``sesiones.api.autorizar``)."""
     return obtener_belo()
+
+
+def usuarios_para_vigias() -> list[str | None]:
+    """A quién atienden los vigías en este ciclo. Si la base de control falla, a nadie (y avisa)."""
+    from backend.sesiones.servicio import usuarios_para_vigias as consultar
+
+    try:
+        return consultar()
+    except Exception:
+        log.exception("No se pudo leer a quién atender en este ciclo")
+        return []
 
 
 # Alias para los endpoints (forma recomendada por FastAPI; las pruebas reemplazan las funciones de arriba).

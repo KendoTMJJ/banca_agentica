@@ -12,8 +12,10 @@ import threading
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from backend import contexto
 from backend.agentes.facturas import PREFIJO_HILO
 from backend.api.dependencias import BeloDep, Flujo, FlujoDep, log
+from backend.api.dependencias import usuarios_para_vigias as _usuarios
 from backend.core.bitacora import registrar_evento
 from backend.core.modelos import EstadoOperacion, Operacion
 from backend.core.reconciliacion import reconciliar_pendientes
@@ -68,12 +70,16 @@ class Vigia:
 
     def _ciclo(self) -> None:
         while not self._parar.wait(self._segundos):
-            try:
-                resultado = verificar_y_reanudar(self._obtener_belo(), self._obtener_flujo())
-                if resultado.cerradas:
-                    log.info("Verificación: %d operación(es) cerradas", len(resultado.cerradas))
-            except Exception as error:  # noqa: BLE001 — se reintenta en el próximo ciclo
-                log.warning("No se pudo verificar en Belo (%s)", type(error).__name__)
+            for usuario in _usuarios():
+                if self._parar.is_set():
+                    return
+                with contexto.como_usuario(usuario):
+                    try:
+                        resultado = verificar_y_reanudar(self._obtener_belo(), self._obtener_flujo())
+                        if resultado.cerradas:
+                            log.info("Verificación: %d operación(es) cerradas", len(resultado.cerradas))
+                    except Exception as error:  # noqa: BLE001 — sigue con la siguiente persona
+                        log.warning("No se pudo verificar en Belo (%s)", type(error).__name__)
 
     def iniciar(self) -> None:
         self._hilo = threading.Thread(target=self._ciclo, name="vigia-verificacion", daemon=True)

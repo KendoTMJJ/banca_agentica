@@ -25,7 +25,7 @@ from backend.belo.cliente import (
     consulta_para_reconciliar,
 )
 from backend.belo.cotizaciones import fuente_cotizaciones
-from backend.belo.mcp_conexion import ARCHIVO_TOKENS, sesion_belo
+from backend.belo.mcp_conexion import ARCHIVO_TOKENS, SIN_LOGIN, sesion_belo
 
 log = logging.getLogger("backend.belo.mcp")
 
@@ -163,6 +163,11 @@ class ClienteBeloMCP:
         if self._candado_sesion is None:
             self._candado_sesion = asyncio.Lock()
         async with self._candado_sesion:
+            vence = getattr(self._sesion, "belo_vence", None)
+            if self._sesion is not None and vence is not None and vence - time.time() < 60:
+                # Sesión abierta con un token delegado que está por vencer: se reabre con uno fresco
+                # ANTES de llamar (si no, la primera llamada de cada hora fallaría con 401).
+                await self._cerrar_sesion()
             if self._sesion is None:
                 lista = asyncio.get_running_loop().create_future()
                 self._cerrar_evento = asyncio.Event()
@@ -237,8 +242,7 @@ class ClienteBeloMCP:
 
     def _llamar_belo(self, herramienta: str, argumentos: dict | None = None, escritura: bool = False):
         if self._exigir_login and not ARCHIVO_TOKENS.exists():
-            raise ErrorBeloNoDisponible(
-                "Belo no está conectado: ejecuta 'uv run python -m backend.belo.mcp_conexion' e inicia sesión")
+            raise ErrorBeloNoDisponible(SIN_LOGIN)
         futuro = asyncio.run_coroutine_threadsafe(self._llamar_async(herramienta, argumentos or {}, escritura),
                                                   self._loop_activo())
         try:

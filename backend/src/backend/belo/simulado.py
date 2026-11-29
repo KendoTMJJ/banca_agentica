@@ -19,7 +19,7 @@ from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from pathlib import Path
 from uuid import uuid4
 
-from backend import config
+from backend import config, contexto
 from backend.belo.cliente import (
     TIPOS_DE_DESTINO,
     ErrorBeloNoDisponible,
@@ -58,22 +58,29 @@ class ClienteBeloSimulado:
         self._candado = threading.Lock()
         self._reloj = reloj or (lambda: datetime.now(UTC))
         self._falla: str | None = None
+        # Con usuario, el estado vive en su carpeta (cada persona tiene su propio simulador). Sin
+        # usuario, ESTADO (las pruebas la reemplazan con monkeypatch).
+        self._ruta_propia = config.simulador_ruta_estado() if contexto.usuario() else None
         self._estado = self._cargar()
 
     # ---------------------------------------------------------------- estado
 
+    @property
+    def _ruta(self) -> Path:
+        return self._ruta_propia or ESTADO
+
     def _cargar(self) -> dict:
-        if ESTADO.exists():
-            estado = json.loads(ESTADO.read_text("utf-8"))
+        if self._ruta.exists():
+            estado = json.loads(self._ruta.read_text("utf-8"))
             if estado.get("version") == VERSION:
                 return estado
         return json.loads(SEMILLA.read_text("utf-8"))      # estado de una versión vieja: se descarta
 
     def _guardar(self) -> None:
-        ESTADO.parent.mkdir(exist_ok=True)
-        temporal = ESTADO.with_suffix(".tmp")
+        self._ruta.parent.mkdir(parents=True, exist_ok=True)
+        temporal = self._ruta.with_suffix(".tmp")
         temporal.write_text(json.dumps(self._estado, indent=2), "utf-8")
-        temporal.replace(ESTADO)
+        temporal.replace(self._ruta)
 
     def _ahora(self) -> datetime:
         return self._reloj()

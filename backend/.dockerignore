@@ -1,0 +1,13 @@
+# Nada de esto entra en la imagen: secretos, datos locales, entornos y cachés.
+.env
+.env.*
+!.env.example
+datos/
+.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/
+Dockerfile
+.dockerignore

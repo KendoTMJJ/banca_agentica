@@ -1,10 +1,14 @@
-"""Conexión al MCP de Belo (https://b2b.belo.app/mcp) con OAuth.
+"""Conexión al MCP de Belo (https://b2b.belo.app/mcp).
 
-El cliente se registra solo (registro dinámico de OAuth): no hay client ID ni secreto. El login lo
-hace la persona en el navegador; el token queda en ``backend/datos/belo_oauth.json`` (ignorado por
-git, nunca al repo) y se renueva solo.
+El login NO vive en el backend: lo hace el frontend con Belo (OAuth + PKCE en el navegador) y le
+entrega la delegación al módulo de sesiones (``backend/sesiones``). Aquí solo se abre la sesión MCP:
 
-Para conectar y ver las herramientas del MCP (no ejecuta ninguna):
+- ``sesion_belo_delegada(usuario)``: con el token de acceso de esa persona (``sesiones.servicio.token_belo``).
+  Es la que usa la API con ``AUTH_MODO=belo``.
+- ``sesion_belo()``: modo demo/consola, con el token de ``backend/datos/belo_oauth.json`` si existe
+  (de antes de este cambio). Si no hay token, falla: ya no se abre un navegador desde el servidor.
+
+Para ver las herramientas del MCP con el token local (no ejecuta ninguna):
 
     uv run python -m backend.belo.mcp_conexion
 
@@ -18,12 +22,9 @@ Seguridad:
 import asyncio
 import json
 import threading
-import webbrowser
+import time
 from contextlib import asynccontextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import ClassVar
-from urllib.parse import parse_qs, urlparse
 
 from mcp import ClientSession
 from mcp.client.auth import OAuthClientProvider, TokenStorage
@@ -34,11 +35,15 @@ from backend import config
 
 # Todo sale de backend/.env (ver backend/config.py).
 URL_MCP = config.belo_mcp_url()
-PUERTO_CALLBACK = config.belo_mcp_puerto_callback()
-DATOS = config.ruta_datos()                                   # ignorada por git
+DATOS = config.ruta_datos_global()                            # ignorada por git
 ARCHIVO_TOKENS = config.belo_archivo_tokens()
 ARCHIVO_HERRAMIENTAS = DATOS / "belo_herramientas.json"
-SEGUNDOS_LOGIN = config.belo_mcp_segundos_login()
+SIN_LOGIN = ("Belo no está conectado: inicia sesión desde la app (el login con Belo lo hace el frontend). "
+             "En modo demo, el backend usa datos/belo_oauth.json si ya existe.")
+
+
+class SinLoginEnElServidor(RuntimeError):
+    """El backend ya no abre un navegador para iniciar sesión: eso lo hace el frontend."""
 
 
 class AlmacenTokens(TokenStorage):
@@ -82,78 +87,65 @@ class AlmacenTokens(TokenStorage):
         self.archivo.unlink(missing_ok=True)
 
 
-# ---------------------------------------------------------------- el login en el navegador
+# ---------------------------------------------------------------- sesión con la delegación de una persona
 
 
-class _Callback(BaseHTTPRequestHandler):
-    """Recibe la redirección de OAuth en http://127.0.0.1:<puerto>/callback."""
+@asynccontextmanager
+async def sesion_belo_delegada(usuario_id: str):
+    """Sesión MCP con el token de acceso de esa persona (lo renueva el módulo de sesiones).
 
-    resultado: ClassVar[dict] = {}
+    Deja en la sesión ``belo_vence``: el cliente MCP la reabre con un token fresco antes de que venza.
+    """
+    from backend.sesiones.servicio import (
+        token_belo,  # tardío: sesiones importa belo.cliente
+    )
 
-    def do_GET(self):
-        consulta = parse_qs(urlparse(self.path).query)
-        if urlparse(self.path).path != "/callback":
-            self.send_response(404)
-            self.end_headers()
-            return
-        if "code" in consulta:
-            type(self).resultado = {"code": consulta["code"][0], "state": consulta.get("state", [None])[0]}
-            mensaje = "Listo: Belo quedó conectado. Ya puedes cerrar esta pestaña y volver a la terminal."
-        else:
-            type(self).resultado = {"error": consulta.get("error", ["desconocido"])[0]}
-            mensaje = "No se pudo conectar con Belo. Vuelve a la terminal para ver el detalle."
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(f"<html><body><p>{mensaje}</p></body></html>".encode())
-
-    def log_message(self, *_):  # sin ruido en la terminal (y sin imprimir el código)
-        return
+    token = await asyncio.to_thread(token_belo, usuario_id)
+    datos_token = _vencimiento(token)
+    async with (
+        streamablehttp_client(URL_MCP, headers={"Authorization": f"Bearer {token}"}) as (lectura, escritura, _),
+        ClientSession(lectura, escritura) as sesion,
+    ):
+        await sesion.initialize()
+        sesion.belo_vence = datos_token
+        yield sesion
 
 
-async def _abrir_navegador(url: str) -> None:
-    print("\nSe abre el login de Belo en tu navegador. Si no se abre, entra a:\n" + url + "\n")
-    webbrowser.open(url)
-
-
-async def _esperar_callback() -> tuple[str, str | None]:
-    """Levanta un servidor solo en 127.0.0.1 y espera el código de autorización."""
-    _Callback.resultado = {}
-    servidor = HTTPServer(("127.0.0.1", PUERTO_CALLBACK), _Callback)
-    servidor.timeout = 1
-
-    def atender() -> None:
-        restantes = SEGUNDOS_LOGIN
-        while not _Callback.resultado and restantes > 0:
-            servidor.handle_request()
-            restantes -= 1
+def _vencimiento(token: str) -> float:
+    """Cuándo vence el token de Belo (su ``exp``, leído sin verificar: solo para reabrir a tiempo)."""
+    import jwt
 
     try:
-        await asyncio.to_thread(atender)
-    finally:
-        servidor.server_close()
-    if "code" not in _Callback.resultado:
-        raise RuntimeError(f"El login de Belo no terminó: {_Callback.resultado.get('error', 'tiempo agotado')}")
-    return _Callback.resultado["code"], _Callback.resultado.get("state")
+        return float(jwt.decode(token, options={"verify_signature": False}).get("exp") or 0)
+    except jwt.PyJWTError:
+        return time.time() + 300
+
+
+# ---------------------------------------------------------------- modo demo/consola: token local, sin login
+
+
+async def _sin_login(*_args, **_kwargs):
+    raise SinLoginEnElServidor(SIN_LOGIN)
 
 
 def proveedor_oauth(almacen: TokenStorage | None = None) -> OAuthClientProvider:
+    """Usa y renueva el token local. Si haría falta un login, falla: el servidor no abre navegadores."""
     metadatos = OAuthClientMetadata(
         client_name="Banca agéntica (hackathon)",
-        redirect_uris=[f"http://127.0.0.1:{PUERTO_CALLBACK}/callback"],
+        redirect_uris=["http://127.0.0.1:8765/callback"],      # el del registro que ya existe en datos/
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],
         token_endpoint_auth_method="none",  # noqa: S106 - no es una clave: cliente público con PKCE
     )
     return OAuthClientProvider(
         server_url=URL_MCP, client_metadata=metadatos, storage=almacen or AlmacenTokens(),
-        redirect_handler=_abrir_navegador, callback_handler=_esperar_callback, timeout=SEGUNDOS_LOGIN,
+        redirect_handler=_sin_login, callback_handler=_sin_login,
     )
 
 
 @asynccontextmanager
 async def sesion_belo(almacen: TokenStorage | None = None):
-    """Sesión MCP lista para usar. Si no hay token (o venció sin poder renovarse), pide login."""
+    """Sesión MCP con el token local (modo demo/consola). Sin token válido, falla con SIN_LOGIN."""
     async with (
         streamablehttp_client(URL_MCP, auth=proveedor_oauth(almacen)) as (lectura, escritura, _),
         ClientSession(lectura, escritura) as sesion,

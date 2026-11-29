@@ -69,7 +69,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from backend import config
+from backend import config, contexto
 from backend.agentes.avisos import registrar_avisos
 from backend.agentes.ejecutor import ejecutar_aprobadas
 from backend.agentes.ingresos import EventoIngreso, nodo_ingresos
@@ -87,8 +87,6 @@ from backend.belo import ErrorBeloNoDisponible, obtener_belo
 from backend.core.decision import decidir_operacion
 from backend.core.modelos import Agente, EstadoOperacion, Operacion
 from backend.core.operaciones import obtener_operacion
-
-RUTA_CHECKPOINTS = config.ruta_checkpoints()   # RUTA_CHECKPOINTS en backend/.env (por defecto backend/datos/)
 
 # Una operación en estos estados ya no espera nada: la fase puede terminar.
 ESTADOS_RESUELTOS = {
@@ -286,20 +284,24 @@ def construir_grafo(checkpointer: Any, llm: Any = None, usar_llm_del_entorno: bo
     return constructor.compile(checkpointer=checkpointer)
 
 
-_grafo = None
+_grafos: dict[str | None, Any] = {}
 _candado_grafo = threading.Lock()
 
 
 def obtener_grafo():
-    """El grafo de la app, con checkpoints en ``backend/datos/checkpoints.sqlite``."""
-    global _grafo
-    if _grafo is None:
+    """El grafo del usuario actual, con sus checkpoints (``datos/usuarios/<id>/checkpoints.sqlite``).
+    Sin usuario (demo, pruebas): ``backend/datos/checkpoints.sqlite``. Uno por usuario y proceso."""
+    usuario = contexto.usuario()
+    grafo = _grafos.get(usuario)
+    if grafo is None:
         with _candado_grafo:
-            if _grafo is None:
-                RUTA_CHECKPOINTS.parent.mkdir(parents=True, exist_ok=True)
-                conexion = sqlite3.connect(RUTA_CHECKPOINTS, check_same_thread=False)
-                _grafo = construir_grafo(SqliteSaver(conexion))
-    return _grafo
+            grafo = _grafos.get(usuario)
+            if grafo is None:
+                ruta = config.ruta_checkpoints()
+                ruta.parent.mkdir(parents=True, exist_ok=True)
+                conexion = sqlite3.connect(ruta, check_same_thread=False)
+                grafo = _grafos[usuario] = construir_grafo(SqliteSaver(conexion))
+    return grafo
 
 
 # ---------------------------------------------------------------- lo que llama la API

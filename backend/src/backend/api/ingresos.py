@@ -15,8 +15,9 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from backend import config
+from backend import config, contexto
 from backend.api.dependencias import BeloDep, Flujo, FlujoDep
+from backend.api.dependencias import usuarios_para_vigias as _usuarios
 from backend.api.flujo_ingreso import (
     RespuestaIngreso,
     iniciar_flujo_de_ingreso,
@@ -179,12 +180,17 @@ class Vigia:
 
     def _ciclo(self) -> None:
         while not self._parar.wait(self._segundos):
-            try:
-                resultado = revisar_ingresos(self._obtener_belo(), self._obtener_flujo())
-                if resultado.nuevos:
-                    log.info("Ingresos nuevos en Belo: %d", len(resultado.nuevos))
-            except Exception as error:  # noqa: BLE001 - el vigía sigue; se reintenta en el próximo ciclo
-                log.warning("No se pudieron revisar los ingresos (%s)", type(error).__name__)
+            for usuario in _usuarios():
+                if self._parar.is_set():
+                    return
+                # Cada persona en su contexto: su Belo (con su delegación), su base y sus flujos.
+                with contexto.como_usuario(usuario):
+                    try:
+                        resultado = revisar_ingresos(self._obtener_belo(), self._obtener_flujo())
+                        if resultado.nuevos:
+                            log.info("Ingresos nuevos en Belo: %d", len(resultado.nuevos))
+                    except Exception as error:  # noqa: BLE001 - el vigía sigue con la siguiente persona
+                        log.warning("No se pudieron revisar los ingresos (%s)", type(error).__name__)
 
     def iniciar(self) -> None:
         self._hilo = threading.Thread(target=self._ciclo, name="vigia-ingresos", daemon=True)

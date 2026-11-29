@@ -1,0 +1,24 @@
+# HTTPS automático para el backend. DOMINIO sale de deploy/.env (biagent.duckdns.org).
+{
+	email {$CORREO_ACME}
+}
+
+{$DOMINIO} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# La documentación interactiva no se publica en producción (la API no la necesita).
+	@documentacion path /docs /docs/* /redoc /openapi.json
+	respond @documentacion 404
+
+	reverse_proxy backend:8000 {
+		health_uri /salud
+		health_interval 30s
+	}
+}

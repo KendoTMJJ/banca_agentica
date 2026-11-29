@@ -45,6 +45,11 @@ export interface Salud {
   /** "mcp" = Belo real (lo hace la persona en la app) · "simulado" = la demo lo dispara. */
   belo_modo?: "mcp" | "simulado";
   historial_semilla?: boolean;
+  /** "belo" = hay que iniciar sesión con Belo · "demo" = sin login (simulador). */
+  auth_modo?: "belo" | "demo";
+  /** Servidor de autorización de Belo y el recurso de sus tokens (para armar el login). */
+  belo_auth_url?: string;
+  belo_recurso?: string;
 }
 
 export interface Alcancia {

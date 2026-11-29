@@ -4,13 +4,15 @@ Correr (desde backend/):  uv run backend      (host, puerto y recarga salen de b
 Documentación interactiva: http://<API_HOST>:<API_PUERTO>/docs
 """
 
+import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend import (
     config,  # primero: carga backend/.env antes que cualquier otro módulo
+    contexto,
 )
 from backend.api import (
     conciliacion,
@@ -26,24 +28,51 @@ from backend.api import (
 )
 from backend.api import dependencias as deps
 from backend.api.errores import registrar_manejadores
+from backend.belo import cerrar_clientes
 from backend.core.db import inicializar_bd
 from backend.core.reconciliacion import recuperar_al_arrancar
+from backend.sesiones import api as sesiones
+from backend.sesiones import servicio as servicio_sesiones
+
+SEGUNDOS_ENTRE_PURGAS = 3600
+
+
+def _recuperar_todos() -> None:
+    """Ordena lo que quedó a medias si el servidor se cortó, persona por persona (nunca reintenta a ciegas)."""
+    for usuario in deps.usuarios_para_vigias():
+        with contexto.como_usuario(usuario):
+            try:
+                recuperar_al_arrancar(deps.obtener_cliente_belo())
+            except Exception:  # noqa: BLE001 - sin Belo igual se puede consultar; se reintenta al reconciliar
+                deps.log.exception("No se pudo completar la recuperación al arrancar")
+
+
+def _purgar_cada_hora(parar: threading.Event) -> None:
+    """Las sesiones sin uso durante el período de renovación vencen (el ``purgeExpiredSessions`` de NestJS)."""
+    while True:
+        try:
+            servicio_sesiones.purgar()
+        except Exception:  # noqa: BLE001 - se reintenta en la próxima vuelta
+            deps.log.exception("No se pudieron purgar las sesiones vencidas")
+        if parar.wait(SEGUNDOS_ENTRE_PURGAS):
+            return
 
 
 @asynccontextmanager
 async def ciclo_de_vida(_: FastAPI):
-    inicializar_bd()
-    # Ordena lo que quedó a medias si el servidor se cortó (nunca reintenta a ciegas).
-    try:
-        recuperar_al_arrancar(deps.obtener_cliente_belo())
-    except Exception:  # noqa: BLE001 - sin Belo igual se puede consultar; se reintenta al reconciliar
-        deps.log.exception("No se pudo completar la recuperación al arrancar")
-    # Con Belo real, un vigía revisa los depósitos cada N segundos (BELO_REVISAR_INGRESOS_SEGUNDOS; 0 = apagado).
+    if config.auth_modo() == "demo":
+        inicializar_bd()        # el usuario único; con login, la base de cada persona se crea a su primer uso
+    elif config.api_host() not in ("127.0.0.1", "localhost"):
+        deps.log.info("API expuesta en %s: cada petición exige una sesión (AUTH_MODO=belo)", config.api_host())
+    _recuperar_todos()
+    parar_purga = threading.Event()
+    if config.auth_modo() == "belo":
+        threading.Thread(target=_purgar_cada_hora, args=(parar_purga,), name="purga-sesiones", daemon=True).start()
+    # Un vigía revisa los depósitos de cada persona cada N segundos (BELO_REVISAR_INGRESOS_SEGUNDOS; 0 = apagado).
     vigia = None
     segundos = config.belo_revisar_ingresos_segundos()
-    if segundos > 0 and hasattr(deps.obtener_cliente_belo(), "obtener_movimientos"):
-        vigia = ingresos.Vigia(deps.obtener_cliente_belo,
-                               deps.obtener_flujo, segundos)
+    if segundos > 0:
+        vigia = ingresos.Vigia(deps.obtener_cliente_belo, deps.obtener_flujo, segundos)
         vigia.iniciar()
     # Otro vigía cierra lo que espera a la persona en Belo y reanuda los flujos (BELO_VERIFICAR_SEGUNDOS).
     verificador = None
@@ -52,12 +81,11 @@ async def ciclo_de_vida(_: FastAPI):
                                          config.belo_verificar_segundos())
         verificador.iniciar()
     yield
+    parar_purga.set()
     for hilo in (vigia, verificador):
         if hilo is not None:
             hilo.detener()
-    belo = deps.obtener_cliente_belo()
-    if hasattr(belo, "cerrar"):
-        belo.cerrar()   # la sesión MCP con Belo real cierra en orden
+    cerrar_clientes()   # la sesión MCP de cada persona cierra en orden
 
 
 app = FastAPI(
@@ -76,25 +104,24 @@ def origenes_cors() -> list[str]:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origenes_cors(),
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 registrar_manejadores(app)
-app.include_router(operaciones.router)
-app.include_router(consultas.router)
-app.include_router(flujos.router)
-app.include_router(explicaciones.router)
-app.include_router(ingresos.router)
-app.include_router(demo.router)
-app.include_router(facturas.router)
-app.include_router(verificacion.router)
-app.include_router(inteligencia.router)
-app.include_router(conciliacion.router)
+# Todo lo que lee o mueve el dinero de una persona exige su sesión (y corre en SU carpeta de datos).
+PROTEGIDO = [Depends(sesiones.autorizar)]
+for modulo in (operaciones, consultas, flujos, explicaciones, ingresos, demo, facturas, verificacion,
+               inteligencia, conciliacion):
+    app.include_router(modulo.router, dependencies=PROTEGIDO)
+app.include_router(sesiones.router)
 
 
 @app.get("/salud", tags=["sistema"])
 def salud():
-    """``belo_modo``: "mcp" (Belo real) o "simulado". El frontend muestra los controles de la demo que
-    corresponden: con Belo real, depositar, confirmar y mover a la alcancía se hacen en la app de Belo."""
+    """Pública. ``belo_modo``: "mcp" (Belo real) o "simulado"; ``auth_modo``: "belo" (el frontend pide
+    iniciar sesión con Belo) o "demo" (sin login). Con ``belo_auth_url`` y ``belo_recurso`` el frontend
+    arma el login sin tener esos datos repetidos en su configuración."""
     return {"estado": "ok", "grafo_conectado": not getattr(deps.obtener_flujo(), "provisional", False),
-            "belo_modo": config.belo_modo(), "historial_semilla": config.historial_semilla()}
+            "belo_modo": config.belo_modo(), "historial_semilla": config.historial_semilla(),
+            "auth_modo": config.auth_modo(), "belo_auth_url": config.belo_auth_url(),
+            "belo_recurso": config.belo_recurso()}

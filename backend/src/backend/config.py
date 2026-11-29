@@ -22,6 +22,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from backend import contexto
+
 log = logging.getLogger("backend.config")
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[2]          # .../backend
@@ -133,24 +135,44 @@ def zona_horaria() -> timezone:
     return timezone(signo * timedelta(hours=int(coincide.group(2)), minutes=int(coincide.group(3) or 0)))
 
 
-def ruta_datos() -> Path:
-    """Carpeta de datos locales (ignorada por git): base, checkpoints, simulador y token de Belo."""
+def ruta_datos_global() -> Path:
+    """Carpeta de datos locales (ignorada por git). Lo compartido vive aquí: la base de control de
+    usuarios y sesiones, y las llaves del módulo de sesiones."""
     return ruta("RUTA_DATOS", Path("datos"))
 
 
+def ruta_datos() -> Path:
+    """Los datos del usuario actual: ``datos/usuarios/<id>/``. Sin usuario (demo, pruebas), ``datos/``."""
+    usuario = contexto.usuario()
+    return ruta_datos_global() / "usuarios" / usuario if usuario else ruta_datos_global()
+
+
+def _ruta_del_usuario(nombre: str, archivo: str) -> Path:
+    """Con un usuario, siempre dentro de su carpeta. ``RUTA_BD`` y compañía solo aplican sin usuario:
+    una ruta fija compartida mezclaría el dinero de dos personas."""
+    if contexto.usuario():
+        return ruta_datos() / archivo
+    return ruta(nombre, ruta_datos() / archivo)
+
+
 def ruta_bd() -> Path:
-    return ruta("RUTA_BD", ruta_datos() / "banca.sqlite")
+    return _ruta_del_usuario("RUTA_BD", "banca.sqlite")
 
 
 def ruta_checkpoints() -> Path:
-    return ruta("RUTA_CHECKPOINTS", ruta_datos() / "checkpoints.sqlite")
+    return _ruta_del_usuario("RUTA_CHECKPOINTS", "checkpoints.sqlite")
+
+
+def ruta_control() -> Path:
+    """Base de control del módulo de sesiones (usuarios, sesiones, delegaciones). Una para todos."""
+    return ruta("RUTA_CONTROL", ruta_datos_global() / "control.sqlite")
 
 
 # ---------------------------------------------------------------- API
 
 
 def api_host() -> str:
-    """127.0.0.1 por defecto: la API no tiene autenticación, no exponerla a la red."""
+    """127.0.0.1 por defecto. Con AUTH_MODO=demo la API no tiene autenticación: no exponerla a la red."""
     return texto("API_HOST", "127.0.0.1")
 
 
@@ -170,6 +192,58 @@ def origenes_cors() -> list[str]:
     if len(validos) != len(origenes):
         log.warning("CORS_ORIGENES tiene valores inválidos (se ignoran): solo orígenes http(s), nunca '*'")
     return validos or ["http://localhost:5173"]
+
+
+# ---------------------------------------------------------------- Sesiones (backend/sesiones)
+
+
+def auth_modo() -> str:
+    """belo: cada petición trae el JWT de una sesión (login con Belo en el frontend). demo: sin login,
+    un solo usuario con las rutas de siempre (simulador, pruebas). Por defecto sigue a BELO_MODO."""
+    defecto = "demo" if belo_modo() == "simulado" else "belo"
+    modo = texto("AUTH_MODO", defecto).lower()
+    if modo not in {"belo", "demo"}:
+        _invalido("AUTH_MODO", defecto)
+        return defecto
+    return modo
+
+
+def ruta_sesiones() -> Path:
+    """Llaves del módulo de sesiones cuando no vienen del entorno (solo desarrollo)."""
+    return ruta_datos_global() / "sesiones"
+
+
+def sesion_clave() -> str | None:
+    """Clave Fernet para cifrar las delegaciones de Belo (SESION_CLAVE). None = se genera en datos/."""
+    return _crudo("SESION_CLAVE")
+
+
+def sesion_llave_privada() -> str | None:
+    """PEM (o ruta a un .pem) de la llave RS256 con la que se firman los JWT de sesión."""
+    crudo = _crudo("SESION_LLAVE_PRIVADA")
+    if crudo and not crudo.startswith("-----BEGIN"):
+        return ruta("SESION_LLAVE_PRIVADA", Path(crudo)).read_text("utf-8")
+    return crudo.replace("\\n", "\n") if crudo else None
+
+
+def sesion_minutos_acceso() -> float:
+    """Vida del JWT de acceso. Corto: cerrar sesión lo invalida al instante, pero igual vence pronto."""
+    return numero("SESION_MINUTOS_ACCESO", 15.0, minimo=1)
+
+
+def sesion_dias_renovacion() -> float:
+    """Vida del token de renovación del frontend (se renueva con cada uso)."""
+    return numero("SESION_DIAS_RENOVACION", 30.0, minimo=0.01)
+
+
+def belo_auth_url() -> str:
+    """Servidor de autorización de Belo (OAuth): de ahí sale el token de cada persona."""
+    return texto("BELO_AUTH_URL", "https://bifrost.belo.app").rstrip("/")
+
+
+def belo_recurso() -> str:
+    """El recurso protegido (aud de los tokens de Belo)."""
+    return texto("BELO_RECURSO", "https://b2b.belo.app").rstrip("/")
 
 
 # ---------------------------------------------------------------- LLM
@@ -258,20 +332,13 @@ def belo_mcp_url() -> str:
     return texto("BELO_MCP_URL", "https://b2b.belo.app/mcp")
 
 
-def belo_mcp_puerto_callback() -> int:
-    return entero("BELO_MCP_PUERTO_CALLBACK", 8765, minimo=1, maximo=65535)
-
-
-def belo_mcp_segundos_login() -> int:
-    return entero("BELO_MCP_SEGUNDOS_LOGIN", 300, minimo=10)
-
-
 def belo_mcp_segundos_llamada() -> float:
     return numero("BELO_MCP_SEGUNDOS_LLAMADA", 30.0, minimo=0.001)
 
 
 def belo_archivo_tokens() -> Path:
-    return ruta("BELO_ARCHIVO_TOKENS", ruta_datos() / "belo_oauth.json")
+    """Token local del modo demo/consola (de antes del login en el frontend). Con AUTH_MODO=belo no se usa."""
+    return ruta("BELO_ARCHIVO_TOKENS", ruta_datos_global() / "belo_oauth.json")
 
 
 def belo_cache_lecturas_segundos() -> float:
@@ -390,7 +457,7 @@ def rangos_razonables() -> dict[str, tuple[Decimal, Decimal]]:
 
 
 def simulador_ruta_estado() -> Path:
-    return ruta("SIMULADOR_RUTA_ESTADO", ruta_datos() / "belo_estado.json")
+    return _ruta_del_usuario("SIMULADOR_RUTA_ESTADO", "belo_estado.json")
 
 
 def simulador_vigencia_cotizacion() -> timedelta:
