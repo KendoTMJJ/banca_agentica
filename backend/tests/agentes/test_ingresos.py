@@ -351,7 +351,7 @@ def test_con_solo_la_cotizacion_de_respaldo_propone_la_conversion_que_pide_aprob
 def test_un_ingreso_tan_chico_que_los_impuestos_redondean_a_cero_avisa(belo):
     salida = correr(registrar("0.01"))
     assert TipoOperacion.SEPARAR_IMPUESTOS not in tipos(salida)
-    assert any("redondea a 0.00" in e and "impuestos" in e for e in salida["errores"])
+    assert any("redondea a 0.00" in e and "«Impuestos»" in e for e in salida["errores"])
 
 
 def test_el_respaldo_permitido_por_el_equipo_convierte_pero_avisa(belo, monkeypatch):
@@ -393,7 +393,7 @@ def test_la_clave_sale_del_ingreso_y_cada_propuesta_tiene_su_id(belo):
     ops = operaciones(correr(ingreso))
     assert len({op.id for op in ops}) == 2
     assert [op.clave_idempotencia for op in ops] == [
-        f"separar_impuestos_{ingreso.id}",
+        f"separar_impuestos_{ingreso.id}_1",     # una por obligación: lleva su alcancía
         f"conversion_{ingreso.id}",
     ]
 

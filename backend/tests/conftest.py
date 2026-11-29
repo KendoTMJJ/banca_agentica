@@ -14,6 +14,22 @@ from backend.core.modelos import Decision, Operacion, TipoDecision
 from backend.core.operaciones import guardar_operacion
 
 
+def _apartados_de_la_demo_por_defecto() -> None:
+    """La app arranca sin apartados (la persona agrega los suyos). Casi todas las pruebas se
+    escribieron con los de la demo (Impuestos 20% en la alcancía 1 y el bolsillo Ahorro en la 2):
+    en las pruebas son el valor por defecto. Se aplica al importar, antes que los módulos de prueba
+    (algunos arman reglas a nivel de módulo). Una prueba que quiera "sin apartados" los pasa vacíos."""
+    from backend.core.modelos import Reglas, ReglasIngresos, reglas_ingresos_de_la_demo
+    campos = ReglasIngresos.model_fields
+    campos["obligaciones"].default_factory = lambda: reglas_ingresos_de_la_demo().obligaciones
+    campos["bolsillos"].default_factory = lambda: reglas_ingresos_de_la_demo().bolsillos
+    ReglasIngresos.model_rebuild(force=True)
+    Reglas.model_rebuild(force=True)   # Reglas lleva una copia del esquema de ReglasIngresos
+
+
+_apartados_de_la_demo_por_defecto()
+
+
 @pytest.fixture(autouse=True)
 def bd_temporal(tmp_path):
     """Cada prueba usa su propia base de datos vacía."""

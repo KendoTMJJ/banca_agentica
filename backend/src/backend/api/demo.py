@@ -12,7 +12,13 @@ from backend.api.ingresos import monedas_de_ingreso, revisar_ingresos
 from backend.api.verificacion import verificar_y_reanudar
 from backend.core.db import reiniciar_bd
 from backend.core.ingresos import obtener_ingreso, obtener_ingreso_por_referencia
-from backend.core.modelos import Moneda, validar_monto
+from backend.core.modelos import (
+    Moneda,
+    Reglas,
+    reglas_ingresos_de_la_demo,
+    validar_monto,
+)
+from backend.core.reglas import guardar_reglas
 
 router = APIRouter(prefix="/demo", tags=["demo"])
 
@@ -82,6 +88,9 @@ def reiniciar(belo: BeloDep, flujo: FlujoDep):
     if saldos_reiniciados:
         belo.reiniciar_demo()
     reiniciar_bd()
+    if saldos_reiniciados:
+        # El simulador trae alcancías "Impuestos" y "Ahorro": la demo arranca con esos apartados.
+        guardar_reglas(Reglas(ingresos=reglas_ingresos_de_la_demo()))
     return {"ok": True, "flujos_borrados": flujo.reiniciar(), "saldos_reiniciados": saldos_reiniciados}
 
 

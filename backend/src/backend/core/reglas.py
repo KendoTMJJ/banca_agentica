@@ -83,6 +83,7 @@ class ContextoEvaluacion(BaseModel):
     convertido_del_ingreso: Decimal = Decimal(0)  # conversiones comprometidas de ESE ingreso, en su moneda
     ahorrado_del_ingreso: Decimal = Decimal(0)  # lo ya apartado a bolsillos de ESE ingreso (sin la op evaluada)
     bolsillos_del_ingreso: set[str] = Field(default_factory=set)  # alcancías de bolsillo que ya recibieron de él
+    obligaciones_del_ingreso: set[str] = Field(default_factory=set)  # alcancías de obligación ya apartadas de él
 
 
 def _decision(tipo: TipoDecision, regla: str, detalle: str) -> Decision:
@@ -278,8 +279,8 @@ def _evaluar_reglas(
             )
         return _auto("pagos.dentro_de_limites", "Comercio permitido, dentro del límite y del presupuesto")
 
-    # 5. Impuestos (porcentaje exacto, una vez por ingreso) y bolsillos (cada uno una vez por
-    #    ingreso; entre todos, como máximo el sobrante), de un ingreso registrado y en su moneda.
+    # 5. Obligaciones (porcentaje exacto, cada una una vez por ingreso) y bolsillos (cada uno una
+    #    vez por ingreso; entre todos, como máximo el sobrante), de un ingreso registrado y en su moneda.
     if tipo in (TipoOperacion.SEPARAR_IMPUESTOS, TipoOperacion.AHORRO_RENDIMIENTO):
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
             regla = "ingresos.porcentaje_impuestos"
@@ -294,15 +295,15 @@ def _evaluar_reglas(
                 f"El ingreso fue en {ingreso.moneda}, no en {operacion.moneda}",
             )
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-            if tipo in contexto.ingreso_ya_repartido:
-                return _bloquear("ingresos.ya_repartido", "Ese ingreso ya tiene sus impuestos apartados")
-            destino = reglas.ingresos.alcancia_impuestos
-            if operacion.destino != destino:
+            obligacion = reglas.ingresos.obligacion_de_alcancia(operacion.destino)
+            if obligacion is None:
                 # Apartar plata a cualquier otro lado no es un pedido raro: es salirse del mandato.
                 return _bloquear(
                     "ingresos.alcancia_distinta",
-                    f"Tus impuestos solo van a tu alcancía '{destino}', no a '{operacion.destino}'",
+                    f"La alcancía '{operacion.destino}' no es de ninguna de tus obligaciones",
                 )
+            if operacion.destino in contexto.obligaciones_del_ingreso:
+                return _bloquear("ingresos.ya_repartido", f"Ese ingreso ya tiene apartado lo de «{obligacion.nombre}»")
         else:
             bolsillo = reglas.ingresos.bolsillo_de_alcancia(operacion.destino)
             if bolsillo is None:
@@ -313,11 +314,13 @@ def _evaluar_reglas(
             if operacion.destino in contexto.bolsillos_del_ingreso:
                 return _bloquear("ingresos.ya_repartido", f"Ese ingreso ya puso plata en tu bolsillo «{bolsillo.nombre}»")
         if tipo == TipoOperacion.SEPARAR_IMPUESTOS:
-            porcentaje = reglas.ingresos.porcentaje_impuestos
+            porcentaje = obligacion.porcentaje
             esperado = calcular_porcentaje(ingreso.monto, porcentaje)
             if operacion.monto != esperado:
-                return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso)")
-            return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda}, según tu regla")
+                return _preguntar(regla, f"Se esperaba {esperado} {ingreso.moneda} ({porcentaje}% del ingreso "
+                                         f"para «{obligacion.nombre}»)")
+            return _auto(regla, f"{porcentaje}% del ingreso de {ingreso.monto} {ingreso.moneda} para "
+                                f"«{obligacion.nombre}», según tu regla")
 
         # Bolsillos: los propone el agente de reparto y la persona ya lo aprobó en la app. El motor
         # solo verifica que no use plata comprometida: entre todos, como máximo el sobrante.
@@ -479,7 +482,7 @@ def calcular_sobrante(
     )
     colchon = reglas.seguridad.colchon(moneda) or Decimal(0)
     por_saldo = saldo - contexto.salidas_en_curso.get(cuenta, Decimal(0)) - gastos_misma_moneda - falta_convertir - colchon
-    impuestos = calcular_porcentaje(ingreso.monto, reglas.ingresos.porcentaje_impuestos)
+    impuestos = reglas.ingresos.apartado_obligatorio(ingreso.monto)
     por_ingreso = ingreso.monto - impuestos - contexto.convertido_del_ingreso - contexto.ahorrado_del_ingreso
     return max(min(por_saldo, por_ingreso), Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
 
@@ -501,6 +504,15 @@ def ahorro_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> tuple[
             total += op.monto
             destinos.add(op.destino)
     return total, destinos
+
+
+def obligaciones_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> set[str]:
+    """Alcancías de obligación que ya tienen apartado (comprometido o hecho) de un ingreso."""
+    return {
+        op.destino
+        for op in _operaciones_en(ESTADOS_COMPROMETIDOS)
+        if op.ingreso_id == ingreso_id and op.id != excluir_op and op.tipo == TipoOperacion.SEPARAR_IMPUESTOS
+    }
 
 
 def tipos_repartidos_del_ingreso(ingreso_id: str, excluir_op: str | None = None) -> set[TipoOperacion]:
@@ -592,4 +604,5 @@ def contexto_desde_base(
         convertido_del_ingreso=convertido_del_ingreso(ingreso.id, operacion_id) if ingreso else Decimal(0),
         ahorrado_del_ingreso=ahorrado,
         bolsillos_del_ingreso=bolsillos,
+        obligaciones_del_ingreso=obligaciones_del_ingreso(ingreso.id, operacion_id) if ingreso else set(),
     )

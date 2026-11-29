@@ -275,7 +275,7 @@ def test_reglas_rechazan_dos_gastos_fijos_del_mismo_comercio():
 def test_reglas_por_defecto_y_guardadas():
     assert obtener_reglas() == Reglas()
     reglas = Reglas()
-    reglas.ingresos.porcentaje_impuestos = Decimal(25)
+    reglas.ingresos.obligaciones[0].porcentaje = Decimal(25)
     guardar_reglas(reglas)
     assert obtener_reglas().ingresos.porcentaje_impuestos == Decimal(25)
     assert len(obtener_reglas().pagos.gastos_fijos) == 5
@@ -298,7 +298,7 @@ def test_impuestos_en_otra_moneda_que_el_ingreso_se_bloquean():
 
 def test_impuestos_de_un_ingreso_ya_repartido_se_bloquean():
     """Hallazgo 3."""
-    contexto = CONTEXTO.model_copy(update={"ingreso_ya_repartido": {"separar_impuestos"}})
+    contexto = CONTEXTO.model_copy(update={"obligaciones_del_ingreso": {"1"}})
     d = decidir(impuestos(), contexto=contexto)
     assert (d.decision, d.regla_aplicada) == (TipoDecision.BLOQUEADA, "ingresos.ya_repartido")
 

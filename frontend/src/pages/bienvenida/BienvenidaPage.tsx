@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BloqueBolsillos } from "../../components/mandato/Bolsillos";
-import { BloqueCobro, BloqueGastos, BloqueLimites, PanelEnPalabras } from "../../components/mandato/BloquesMandato";
+import { BloqueApartados } from "../../components/mandato/Bolsillos";
+import { BloqueGastos, BloqueLimites, PanelEnPalabras } from "../../components/mandato/BloquesMandato";
 import SimulacionMandato from "../../components/mandato/SimulacionMandato";
 import { ElegirMoneda } from "../../components/mandato/TarjetasMandato";
 import Bandera from "../../components/shared/Bandera";
@@ -16,14 +16,14 @@ import { reglasService } from "../../services/reglas.service";
 import { describirCuenta } from "../../constants/estados";
 import { formatearMonto } from "../../utils/formato";
 import { getErrorMessage } from "../../utils/getErrorMessage";
-import { prepararMandato, problemaBolsillos } from "../../utils/mandato";
+import { prepararMandato, problemaApartados } from "../../utils/mandato";
 import { marcarOnboardingCompleto } from "../../utils/onboarding";
 
 const PASOS = ["Conecta belo", "Cada cobro", "Tus límites", "Tus gastos fijos", "Prueba tus reglas"];
 
 const TITULOS: { titulo: string; bajada: string }[] = [
   { titulo: "Hola, soy tu agente. Ya veo tu cuenta de belo", bajada: "Trabajo con tus saldos reales. En los próximos pasos me dices qué puedo hacer con ellos." },
-  { titulo: "¿Qué hago cada vez que te pagan?", bajada: "Primero aparto tus impuestos. Con lo que sobre después de tus gastos fijos, te propongo cuánto poner en cada uno de tus bolsillos." },
+  { titulo: "¿Qué hago cada vez que te pagan?", bajada: "Tú decides qué separar: obligaciones con un % exacto (como impuestos) y bolsillos para tus metas. Agrega solo lo que necesites." },
   { titulo: "¿Hasta dónde puedo llegar sin preguntarte?", bajada: "Todo lo que pase estos límites te lo pregunto antes. Si no sabes qué poner, deja los que sugiero." },
   { titulo: "¿Qué pagas cada mes?", bajada: "Con esto sé cuánto pasar a pesos y qué pagar primero." },
   { titulo: "Antes de activarlo, probémoslo", bajada: "Lo pruebo con lo que pasó en tus últimos meses y con tres meses difíciles." },
@@ -229,8 +229,7 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
                                            alElegirMoneda={(m) => cambiar((x) => { x.moneda_local = m; })} />}
               {paso === 2 && (
                 <div className='bienvenida__bloques'>
-                  <BloqueCobro reglas={borrador} cambiar={cambiar} alcancias={alcancias} errorAlcancias={errorAlcancias} />
-                  <BloqueBolsillos reglas={borrador} cambiar={cambiar} alcancias={alcancias} />
+                  <BloqueApartados reglas={borrador} cambiar={cambiar} alcancias={alcancias} errorAlcancias={errorAlcancias} />
                 </div>
               )}
               {paso === 3 && <BloqueLimites reglas={borrador} cambiar={cambiar} />}
@@ -241,15 +240,15 @@ const Asistente = ({ guardadas, alcancias, errorAlcancias, monedaSugerida }: {
           </div>
 
           {error && <p className='aviso aviso--error' role='alert'>{error}</p>}
-          {paso === 5 && problemaBolsillos(borrador) && (
-            <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>{problemaBolsillos(borrador)} Revísalo en el paso 2 antes de activarlo.</p>
+          {paso === 5 && problemaApartados(borrador) && (
+            <p className='campo-mandato__ayuda campo-mandato__ayuda--falta'>{problemaApartados(borrador)} Revísalo en el paso 2 antes de activarlo.</p>
           )}
           <nav className='bienvenida__navegacion' aria-label='Navegación del asistente'>
             {paso > 1 ? <Link to={`/bienvenida/${paso - 1}`} className='boton boton--contorno'>Atrás</Link> : <span />}
             {paso < 4 && <Link to={`/bienvenida/${paso + 1}`} className='boton boton--primario boton--flecha'>Seguir<Flecha /></Link>}
             {paso === 4 && <Link to='/bienvenida/5' className='boton boton--primario boton--flecha'>Probar mis reglas<Flecha /></Link>}
             {paso === 5 && (
-              <button type='button' className='boton boton--primario' disabled={guardando || problemaBolsillos(borrador) !== null} onClick={() => void activar()}>
+              <button type='button' className='boton boton--primario' disabled={guardando || problemaApartados(borrador) !== null} onClick={() => void activar()}>
                 {guardando ? "Activando…" : "Guardar y activar mi agente"}
               </button>
             )}

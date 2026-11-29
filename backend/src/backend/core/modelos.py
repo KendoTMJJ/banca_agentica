@@ -169,13 +169,13 @@ TIPOS_POR_INGRESO = {"separar_impuestos", "ahorro_rendimiento", "conversion"}
 def clave_de_intencion(tipo: str, op_id: str, ingreso_id: str | None = None, destino: str | None = None) -> str:
     """Clave que identifica "la misma intención".
 
-    - Impuestos y conversión de un ingreso: <tipo>_<ingreso_id> (una por ingreso).
-    - Ahorro de un ingreso: <tipo>_<ingreso_id>_<alcancía> (una por bolsillo y por ingreso).
+    - Conversión de un ingreso: <tipo>_<ingreso_id> (una por ingreso).
+    - Obligaciones y bolsillos de un ingreso: <tipo>_<ingreso_id>_<alcancía> (una por apartado).
     - Todo lo demás (pagos, congelar tarjeta): <tipo>_<id> (una por propuesta).
     """
     tipo = getattr(tipo, "value", tipo)
     if tipo in TIPOS_POR_INGRESO and ingreso_id:
-        if tipo == "ahorro_rendimiento" and destino:
+        if tipo in ("ahorro_rendimiento", "separar_impuestos") and destino:
             return f"{tipo}_{ingreso_id}_{destino}"
         return f"{tipo}_{ingreso_id}"
     return f"{tipo}_{op_id}"
@@ -303,36 +303,103 @@ class Bolsillo(BaseModel):
         return self
 
 
-def _bolsillos_por_defecto() -> list[Bolsillo]:
-    return [Bolsillo(id="ahorro", nombre="Ahorro", alcancia="2")]
+MAX_OBLIGACIONES = 4
+
+
+class Obligacion(BaseModel):
+    """Un apartado obligatorio: un porcentaje exacto de cada cobro que va a una alcancía de Belo
+    (impuestos, la cuota de un crédito…). Se aparta antes que todo y la IA nunca decide este número.
+    Solo existe si la persona lo agrega: quien no paga impuestos aparte, no tiene ninguno."""
+
+    id: str = Field(default="", max_length=40)
+    nombre: str = Field(min_length=1, max_length=40)
+    porcentaje: Decimal = Field(gt=0, le=100)
+    alcancia: str = Field(min_length=1, max_length=64)   # id de la alcancía de Belo
+
+    @field_validator("nombre", "alcancia")
+    @classmethod
+    def _sin_espacios(cls, valor: str) -> str:
+        valor = " ".join(valor.split())
+        if not valor:
+            raise ValueError("No puede quedar vacío")
+        return valor
+
+    @model_validator(mode="after")
+    def _con_id(self):
+        if not self.id:
+            self.id = _slug(self.nombre)
+        return self
+
+
+def _numerar_ids(apartados) -> None:
+    """Ids únicos dentro de una lista (dos con el mismo nombre se numeran)."""
+    vistos: set[str] = set()
+    for x in apartados:
+        base, n = x.id, 2
+        while x.id in vistos:
+            x.id, n = f"{base}-{n}", n + 1
+        vistos.add(x.id)
 
 
 class ReglasIngresos(BaseModel):
-    """Impuestos: obligación, valor exacto del mandato. Se apartan primero, siempre.
+    """Los apartados de cada cobro. Los decide la persona; nada viene fijo.
 
-    Bolsillos: las metas de la persona. Nada fijo: después de los gastos fijos, el agente de reparto
-    recomienda cuánto de lo que sobra va a cada bolsillo (mirando metas, importancia y cómo viene el
-    mes) y la persona lo aprueba, lo ajusta o lo rechaza.
+    - Obligaciones (impuestos, una cuota…): porcentaje exacto, se apartan primero, siempre.
+    - Bolsillos (un viaje, invertir…): sin porcentaje. Después de las obligaciones y los gastos
+      fijos, el agente de reparto recomienda cuánto de lo que sobra va a cada uno (mirando metas,
+      importancia y cómo viene el mes) y la persona lo aprueba, lo ajusta o lo rechaza.
+
+    Cada apartado va a su propia alcancía de Belo. La plata la mueve la persona: el MCP no puede.
     """
 
-    porcentaje_impuestos: Decimal = Field(default=Decimal(20), ge=0, le=100)
-    # Id de la alcancía de Belo de los impuestos (la elige la persona; la de la demo es la del
-    # simulador). La plata la mueve ella: el MCP no puede.
-    alcancia_impuestos: str = Field(default="1", min_length=1, max_length=64)
-    bolsillos: list[Bolsillo] = Field(default_factory=_bolsillos_por_defecto, max_length=MAX_BOLSILLOS)
+    obligaciones: list[Obligacion] = Field(default_factory=list, max_length=MAX_OBLIGACIONES)
+    bolsillos: list[Bolsillo] = Field(default_factory=list, max_length=MAX_BOLSILLOS)
 
     @model_validator(mode="before")
     @classmethod
     def _formato_anterior(cls, datos):
-        """Reglas guardadas antes: se descartan campos que ya no existen y la vieja "alcancía de
-        ahorro" pasa a ser un bolsillo "Ahorro" (nadie pierde lo que configuró)."""
+        """Reglas guardadas antes (nadie pierde lo que configuró):
+        - ``porcentaje_impuestos`` + ``alcancia_impuestos`` pasan a una obligación "Impuestos";
+        - la vieja ``alcancia_ahorro`` pasa a un bolsillo "Ahorro";
+        - se descartan campos que ya no existen."""
         if not isinstance(datos, dict):
             return datos
         datos = {k: v for k, v in datos.items() if k not in CAMPOS_OBSOLETOS_INGRESOS}
+        tenia_impuestos = "porcentaje_impuestos" in datos or "alcancia_impuestos" in datos
+        porcentaje = datos.pop("porcentaje_impuestos", 20)
+        alcancia = datos.pop("alcancia_impuestos", "1")
+        if "obligaciones" not in datos and tenia_impuestos:
+            try:
+                numero = Decimal(str(porcentaje))
+            except ArithmeticError:
+                raise ValueError("El porcentaje de impuestos no es un número") from None
+            if not Decimal(0) <= numero <= Decimal(100):
+                raise ValueError("El porcentaje de impuestos va de 0 a 100")
+            datos["obligaciones"] = [{"id": "impuestos", "nombre": "Impuestos", "porcentaje": numero,
+                                      "alcancia": alcancia}] if numero > 0 else []
         vieja = datos.pop("alcancia_ahorro", None)
         if "bolsillos" not in datos and vieja:
             datos["bolsillos"] = [{"id": "ahorro", "nombre": "Ahorro", "alcancia": vieja}]
         return datos
+
+    # ---- lecturas que usa el núcleo
+
+    @property
+    def porcentaje_impuestos(self) -> Decimal:
+        """Suma de los porcentajes de todas las obligaciones (lo que se aparta primero de cada cobro)."""
+        return sum((o.porcentaje for o in self.obligaciones), Decimal(0))
+
+    @property
+    def alcancia_impuestos(self) -> str | None:
+        """OBSOLETO: la alcancía de la primera obligación."""
+        return self.obligaciones[0].alcancia if self.obligaciones else None
+
+    def apartado_obligatorio(self, monto: Decimal) -> Decimal:
+        """Lo que las obligaciones apartan de un cobro: cada una redondeada como su operación."""
+        return sum((calcular_porcentaje(monto, o.porcentaje) for o in self.obligaciones), Decimal(0))
+
+    def obligacion_de_alcancia(self, alcancia: str) -> "Obligacion | None":
+        return next((o for o in self.obligaciones if o.alcancia == alcancia), None)
 
     @property
     def alcancia_ahorro(self) -> str | None:
@@ -347,28 +414,24 @@ class ReglasIngresos(BaseModel):
     def bolsillo_de_alcancia(self, alcancia: str) -> "Bolsillo | None":
         return next((b for b in self.bolsillos if b.alcancia == alcancia), None)
 
-    @field_validator("alcancia_impuestos")
-    @classmethod
-    def _id_de_alcancia(cls, valor: str) -> str:
-        valor = valor.strip()
-        if not valor:
-            raise ValueError("Falta el id de la alcancía")
-        return valor
-
     @model_validator(mode="after")
     def _alcancias_distintas(self):
-        alcancias = [self.alcancia_impuestos] + [b.alcancia for b in self.bolsillos]
+        alcancias = [o.alcancia for o in self.obligaciones] + [b.alcancia for b in self.bolsillos]
         if len(alcancias) != len(set(alcancias)):
-            raise ValueError("Cada bolsillo va a una alcancía distinta, y distinta de la de impuestos")
-        # Ids únicos (dos bolsillos con el mismo nombre se numeran)
-        vistos: set[str] = set()
-        for b in self.bolsillos:
-            base, n = b.id, 2
-            while b.id in vistos:
-                b.id, n = f"{base}-{n}", n + 1
-            vistos.add(b.id)
+            raise ValueError("Cada apartado va a su propia alcancía: no se puede repetir una")
+        if self.porcentaje_impuestos > 100:
+            raise ValueError("Entre todas las obligaciones no pueden pasar el 100% de un cobro")
+        _numerar_ids(self.obligaciones)
+        _numerar_ids(self.bolsillos)
         return self
 
+
+def reglas_ingresos_de_la_demo() -> "ReglasIngresos":
+    """Los apartados con los que arranca la demo del simulador (sus alcancías 1 y 2)."""
+    return ReglasIngresos(
+        obligaciones=[Obligacion(id="impuestos", nombre="Impuestos", porcentaje=Decimal(20), alcancia="1")],
+        bolsillos=[Bolsillo(id="ahorro", nombre="Ahorro", alcancia="2")],
+    )
 
 
 class TipoDestino(StrEnum):

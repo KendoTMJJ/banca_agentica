@@ -48,7 +48,7 @@ function recortar(texto: string, maximo = 16): string {
 }
 
 function rotulo(tipo: TipoOperacion, etiqueta: string, porcentajeImpuestos?: string | null): string {
-  if (tipo === "separar_impuestos" && porcentajeImpuestos) return `Impuestos ${formatearPorcentaje(porcentajeImpuestos)}`;
+  if (tipo === "separar_impuestos" && porcentajeImpuestos) return `${etiqueta} ${formatearPorcentaje(porcentajeImpuestos)}`;
   if (tipo === "conversion") return "A pesos";
   return etiqueta;
 }

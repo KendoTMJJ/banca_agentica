@@ -15,6 +15,7 @@ from backend.core.operaciones import (
     obtener_operacion,
     obtener_por_clave,
 )
+from backend.core.reglas import obtener_reglas
 
 router = APIRouter(prefix="/explicaciones", tags=["explicaciones"])
 
@@ -22,8 +23,12 @@ router = APIRouter(prefix="/explicaciones", tags=["explicaciones"])
 def _operaciones_del_ingreso(ingreso_id: str) -> list[Operacion]:
     """Las del flujo del ingreso (impuestos, ahorro, conversión y pagos) más las de su clave por intención."""
     por_id = {op.id: op for op in listar_operaciones(thread_id=f"ingreso_{ingreso_id}", limite=500)}
-    for tipo in TIPOS_POR_INGRESO:
-        op = obtener_por_clave(clave_de_intencion(tipo, "", ingreso_id))
+    ingresos = obtener_reglas().ingresos
+    claves = [clave_de_intencion(tipo, "", ingreso_id) for tipo in TIPOS_POR_INGRESO]
+    claves += [clave_de_intencion("separar_impuestos", "", ingreso_id, o.alcancia) for o in ingresos.obligaciones]
+    claves += [clave_de_intencion("ahorro_rendimiento", "", ingreso_id, b.alcancia) for b in ingresos.bolsillos]
+    for clave in claves:
+        op = obtener_por_clave(clave)
         if op is not None:
             por_id.setdefault(op.id, op)
     return list(por_id.values())

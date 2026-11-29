@@ -66,8 +66,8 @@ def test_simula_cuatro_meses_con_el_historial(belo):
 
 
 def test_un_borrador_mas_exigente_no_aguanta(belo):
-    reglas = Reglas.model_validate({**Reglas().model_dump(), "ingresos": {
-        **Reglas().ingresos.model_dump(), "porcentaje_impuestos": Decimal(80)}})
+    reglas = Reglas()
+    reglas.ingresos.obligaciones[0].porcentaje = Decimal(80)
     s = simular_mandato(reglas, belo, llm=None)
     assert any(not e.alcanza for e in s.escenarios)
     assert "te faltarían" in s.explicacion

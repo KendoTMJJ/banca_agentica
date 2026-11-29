@@ -184,7 +184,8 @@ def test_se_puede_no_tener_bolsillos_pero_no_mas_de_seis():
 def test_la_clave_de_ahorro_es_una_por_bolsillo_y_por_ingreso():
     from backend.core.modelos import clave_de_intencion
     assert clave_de_intencion("ahorro_rendimiento", "x", "ing", "3") == "ahorro_rendimiento_ing_3"
-    assert clave_de_intencion("separar_impuestos", "x", "ing", "1") == "separar_impuestos_ing"
+    assert clave_de_intencion("separar_impuestos", "x", "ing", "1") == "separar_impuestos_ing_1"
+    assert clave_de_intencion("conversion", "x", "ing", "cuenta_ars") == "conversion_ing"
 
 
 # ---------------------------------------------------------------- cálculo: Python manda en los montos
@@ -613,5 +614,5 @@ def test_api_ajusta_con_montos_y_marca_las_alcancias_de_los_bolsillos(api, belo,
     assert r.status_code == 200 and r.json()["reparto"]["ahorro"] == "120.50"
     alcancias = {a["id"]: a for a in api.get("/alcancias").json()}
     assert (alcancias["3"]["uso"], alcancias["3"]["bolsillo"]) == ("ahorro", "Viaje")
-    assert (alcancias["1"]["uso"], alcancias["1"]["bolsillo"]) == ("impuestos", None)
+    assert (alcancias["1"]["uso"], alcancias["1"]["bolsillo"]) == ("impuestos", "Impuestos")
     assert alcancias["2"]["uso"] is None

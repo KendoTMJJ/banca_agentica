@@ -304,9 +304,9 @@ def test_reglas_ver_y_cambiar(entorno):
     cliente, _, _ = entorno
     reglas = cliente.get("/reglas").json()
     assert "ahorro_maximo" not in reglas["ingresos"]   # el ahorro lo propone el agente de reparto
-    reglas["ingresos"]["porcentaje_impuestos"] = "15"
+    reglas["ingresos"]["obligaciones"][0]["porcentaje"] = "15"
     assert cliente.put("/reglas", json=reglas).status_code == 200
-    assert cliente.get("/reglas").json()["ingresos"]["porcentaje_impuestos"] == "15"
+    assert cliente.get("/reglas").json()["ingresos"]["obligaciones"][0]["porcentaje"] == "15"
 
 
 @pytest.mark.parametrize("cambio", [
@@ -384,10 +384,13 @@ def test_reiniciar_vacia_todo(entorno, crear_operacion):
     cliente, belo, _ = entorno
     cliente.post("/demo/ingreso", json={"cliente": "x", "monto": "1000"})
     crear_operacion()
-    cliente.put("/reglas", json={**cliente.get("/reglas").json(), "ingresos": {"porcentaje_impuestos": "15"}})
+    cliente.put("/reglas", json={**cliente.get("/reglas").json(), "ingresos": {"obligaciones": [], "bolsillos": []}})
     assert cliente.post("/demo/reiniciar").json() == {"ok": True, "flujos_borrados": 3, "saldos_reiniciados": True}
     assert listar_operaciones() == [] and belo.reiniciado == 1
-    assert cliente.get("/reglas").json()["ingresos"]["porcentaje_impuestos"] == "20"
+    # Con el simulador, la demo vuelve a arrancar con sus apartados de ejemplo.
+    ingresos = cliente.get("/reglas").json()["ingresos"]
+    assert [(o["nombre"], o["porcentaje"]) for o in ingresos["obligaciones"]] == [("Impuestos", "20")]
+    assert [b["nombre"] for b in ingresos["bolsillos"]] == ["Ahorro"]
 
 
 def test_cobro_de_tarjeta_sin_soporte_da_501(entorno):

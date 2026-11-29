@@ -474,7 +474,7 @@ const ResumenPage = () => {
 
       {operaciones.datos && (
         <CuerpoResumen key={ultimo?.ingresoId ?? "sin-cobros"} grupo={ultimo} pendientes={pendientes} cotizacion={cotizacion.datos}
-                       alcancias={alcancias.datos ?? []} porcentajeImpuestos={reglas.datos?.ingresos.porcentaje_impuestos ?? null} />
+                       alcancias={alcancias.datos ?? []} porcentajeImpuestos={reglas.datos?.ingresos.obligaciones?.length === 1 ? reglas.datos.ingresos.obligaciones[0].porcentaje : null} />
       )}
 
       <PieDemo />
