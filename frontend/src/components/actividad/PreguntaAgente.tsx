@@ -8,7 +8,7 @@ import { getErrorMessage } from "../../utils/getErrorMessage";
 /** Ejemplos fijos para empezar (actividad.dc.html). */
 const EJEMPLOS = ["¿Por qué este mes ahorré menos?", "¿Cuánto llevo del presupuesto?", "¿Quién me paga normalmente?"];
 
-/** "Pregúntale a tu agente": POST /preguntas; las anteriores, de GET /preguntas. */
+/** "Pregúntale a BIA": POST /preguntas; las anteriores, de GET /preguntas. */
 const PreguntaAgente = () => {
   const anteriores = useConsulta(() => inteligenciaService.preguntasAnteriores(6));
   const [pregunta, setPregunta] = useState("");
@@ -49,7 +49,7 @@ const PreguntaAgente = () => {
         Responde la IA, solo con tus datos
       </span>
       <form className='preguntar__formulario' onSubmit={(e) => { e.preventDefault(); void preguntar(pregunta); }}>
-        <label id='titulo-preguntar' htmlFor='pregunta' className='preguntar__titulo'>Pregúntale a tu agente</label>
+        <label id='titulo-preguntar' htmlFor='pregunta' className='preguntar__titulo'>Pregúntale a BIA</label>
         <div className='preguntar__fila'>
           <input id='pregunta' className='campo-pildora campo-pildora--marca preguntar__campo' maxLength={300} value={pregunta}
                  placeholder='¿Por qué este mes ahorré menos?' disabled={preguntando} onChange={(e) => setPregunta(e.target.value)} />
@@ -71,7 +71,8 @@ const PreguntaAgente = () => {
         {visible && !preguntando && (
           <div className='preguntar__respuesta'>
             {visible.pregunta !== pregunta && <span className='preguntar__eco'>{visible.pregunta}</span>}
-            <p>“{visible.respuesta}”</p>
+            <span className='preguntar__autor'>BIA</span>
+            <p>{visible.respuesta}</p>
           </div>
         )}
       </div>

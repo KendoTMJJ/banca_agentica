@@ -273,7 +273,7 @@ def panorama_del_mes(movimientos: list[dict], reglas: Reglas, hoy: datetime | No
                 "dias_habituales": [dias[0], dias[-1]] if dias else None,
                 "dia_acordado": acordado, "atraso_promedio_dias": atraso, "pago_este_mes": pago_este_mes}
         clientes.append(fila)
-        if len(meses) >= 2 and not pago_este_mes and promedio is not None:
+        if len(meses) >= config.meses_minimos_historial() and not pago_este_mes and promedio is not None:
             esperados.append({"cliente": nombre, "monto_estimado": _dos(promedio),
                               "entre_dias": fila["dias_habituales"], "atraso_promedio_dias": atraso})
 
@@ -324,5 +324,5 @@ def comparar_cobro(cobro: dict, clientes: list[dict]) -> dict:
         return {"cliente": None, "habitual": False, "promedio": None, "diferencia_pct": None}
     promedio = Decimal(fila["promedio"])
     diferencia = ((monto - promedio) / promedio * 100).quantize(Decimal("0.1"))
-    return {"cliente": fila["cliente"], "habitual": fila["meses_con_pago"] >= 2, "promedio": fila["promedio"],
+    return {"cliente": fila["cliente"], "habitual": fila["meses_con_pago"] >= config.meses_minimos_historial(), "promedio": fila["promedio"],
             "diferencia_pct": str(diferencia), "extraordinario": abs(diferencia) >= 25}

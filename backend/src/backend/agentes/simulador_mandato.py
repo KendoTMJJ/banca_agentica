@@ -78,7 +78,7 @@ def _cobros_base(panorama: dict) -> list[tuple[str, Decimal, int, int]]:
     """(cliente, monto, día habitual, atraso habitual) de los clientes habituales."""
     cobros = []
     for c in panorama.get("clientes") or []:
-        if c.get("meses_con_pago", 0) >= 2 and c.get("promedio") and c.get("dias_habituales"):
+        if c.get("meses_con_pago", 0) >= config.meses_minimos_historial() and c.get("promedio") and c.get("dias_habituales"):
             dia = (c["dias_habituales"][0] + c["dias_habituales"][1]) // 2
             cobros.append((c["cliente"], Decimal(c["promedio"]), dia, c.get("atraso_promedio_dias") or 0))
     return cobros
