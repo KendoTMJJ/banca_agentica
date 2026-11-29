@@ -1,0 +1,234 @@
+/* =====================================================================
+   Actividad (actividad.dc.html)
+   ===================================================================== */
+
+/* ==== Pregúntale a tu agente (panel de marca) ==== */
+.preguntar {
+  border-radius: var(--radio-panel);
+  padding: 28px var(--pad-panel);
+  background: var(--grad-belo);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.preguntar__formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.preguntar__titulo {
+  font-size: 26px;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+}
+
+.preguntar__fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.preguntar__campo {
+  flex: 1 1 420px;
+}
+
+/* Campo sobre el degradado */
+.campo-pildora--marca {
+  background: var(--campo-marca-fondo);
+  border-color: var(--campo-marca-borde);
+}
+
+.preguntar__ejemplos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.preguntar__autor {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.preguntar__respuesta {
+  padding: var(--space-16) 18px;
+  border-radius: 18px;
+  background: var(--campo-marca-fondo);
+  font-size: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.preguntar__eco {
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.preguntar__anteriores summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+.preguntar__anteriores ul {
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.preguntar__anteriores li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--franja-linea);
+  font-size: var(--text-boton);
+}
+
+.preguntar__anteriores time {
+  font-size: var(--text-caption);
+  color: var(--belo-texto);
+}
+
+/* ==== Alerta de riesgo ==== */
+.alerta-riesgo {
+  border-radius: var(--radio-panel);
+  padding: 26px var(--pad-panel);
+  background: var(--grad-alerta);
+  border: 1px solid var(--borde-alerta);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16) 28px;
+  align-items: center;
+}
+
+.alerta-riesgo__icono {
+  color: var(--alerta);
+  display: flex;
+}
+
+.alerta-riesgo__texto {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.alerta-riesgo__titulo {
+  font-size: 20px;
+}
+
+.alerta-riesgo__cuerpo {
+  color: var(--alerta-cuerpo);
+}
+
+/* ==== Feed agrupado por cobro ==== */
+.actividad__feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.cobro-feed {
+  gap: 0;
+  padding: var(--space-12) var(--pad-panel) var(--space-20);
+}
+
+.cobro-feed__titulo {
+  margin: 18px 0 var(--space-4);
+  font-size: 22px;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
+}
+
+.movimiento {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-32);
+  padding: var(--space-20) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.movimiento:last-child {
+  border-bottom: 0;
+}
+
+.movimiento__cuerpo {
+  flex: 1 1 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.movimiento__frase {
+  font-size: var(--text-fila);
+  font-weight: var(--weight-medium);
+  text-wrap: pretty;
+}
+
+.movimiento__meta {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.movimiento__estado {
+  align-self: flex-start;
+}
+
+/* Diagnóstico de lo que no se completó */
+.diagnostico {
+  margin-top: 10px;
+  padding: 14px var(--space-16);
+  border-radius: var(--radio-caja);
+  background: var(--diagnostico-fondo);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diagnostico__titulo {
+  font-size: var(--text-boton);
+  color: var(--diagnostico-titulo);
+}
+
+.diagnostico__texto {
+  font-size: var(--text-boton);
+  color: var(--text-2);
+}
+
+.diagnostico__opciones {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.diagnostico__codigo {
+  font-size: var(--text-caption);
+  color: var(--faint);
+}
+
+@media (max-width: 640px) {
+  .preguntar,
+  .alerta-riesgo {
+    padding: var(--pad-panel) var(--space-20);
+  }
+
+  .cobro-feed {
+    padding: var(--space-8) var(--space-20) var(--space-16);
+  }
+
+  .movimiento__frase {
+    font-size: var(--text-destacado);
+  }
+
+  .preguntar__fila .boton {
+    flex: 1 1 100%;
+  }
+}

@@ -1,0 +1,368 @@
+/* =====================================================================
+   Onboarding (onboarding-1…5.dc.html)
+   ===================================================================== */
+
+/* El contenido va sobre el cosmos */
+.bienvenida > :not(.cosmos) {
+  position: relative;
+  z-index: var(--z-contenido);
+}
+
+.bienvenida {
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: var(--space-20) var(--page-gutter) 64px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.bienvenida__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  background: var(--surface-vidrio);
+  border: 1px solid var(--line);
+  border-radius: var(--radio-pill);
+  padding: var(--space-8) var(--space-8) var(--space-8) 22px;
+}
+
+.bienvenida__paso {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.bienvenida__despues {
+  padding: 9px 18px;
+  border-radius: var(--radio-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  font-size: var(--text-meta);
+}
+
+.bienvenida__despues:hover {
+  color: var(--belo-soft);
+}
+
+.bienvenida__cuerpo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  align-items: flex-start;
+}
+
+/* ==== Riel con los 5 pasos ==== */
+/* Maqueta: 260px de contenido + 28px de padding por lado (border-box) */
+.riel {
+  flex: 0 0 316px;
+  max-width: 316px;
+  min-width: 0;
+  align-self: stretch;
+  border-radius: var(--radio-panel);
+  padding: var(--space-32) 28px;
+  background: var(--grad-belo);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.riel__titulo {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+}
+
+.riel__pasos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.riel__paso {
+  display: flex;
+  gap: var(--space-12);
+  align-items: center;
+  color: var(--riel-texto);
+  font-weight: var(--weight-medium);
+}
+
+.riel__numero {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 99px;
+  border: 1.5px solid var(--riel-circulo);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-meta);
+}
+
+.riel__paso--actual {
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+/* Paso hecho: círculo verde con check */
+.riel__paso--hecho .riel__numero {
+  border: 0;
+  background: var(--hecho);
+  color: var(--negro);
+}
+
+/* En el asistente el h1 ya nombra el paso: el título del bloque queda para lectores de pantalla */
+.bienvenida .bloque-mandato > .bloque-mandato__titulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.riel__paso--actual .riel__numero {
+  border: 0;
+  background: var(--text);
+  color: var(--negro);
+  font-weight: var(--weight-bold);
+}
+
+.riel__nota {
+  margin-top: auto;
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+/* ==== Contenido del paso ==== */
+.bienvenida__contenido {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.bienvenida__encabezado {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-8) var(--space-4) 0;
+}
+
+.bienvenida__titulo {
+  font-size: 46px;
+  line-height: var(--leading-titulo);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-titulo);
+  text-wrap: balance;
+}
+
+.bienvenida__fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  align-items: flex-start;
+}
+
+.bienvenida__principal {
+  flex: 999 1 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.bienvenida__lateral {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.bienvenida__columna {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.bienvenida__navegacion {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+/* ==== Paso 1: conexión con belo ==== */
+.conexion-belo {
+  gap: var(--space-16);
+}
+
+.conexion-belo__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.conexion-belo__estado {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 20px;
+  font-weight: var(--weight-bold);
+}
+
+.conexion-belo__estado::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--espera);
+}
+
+.conexion-belo__estado--ok::before {
+  background: var(--hecho);
+  box-shadow: 0 0 12px var(--hecho);
+}
+
+.conexion-belo__modo {
+  padding: 6px 14px;
+  border-radius: var(--radio-pill);
+  background: var(--surface-2);
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.conexion-belo__datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: var(--space-12);
+}
+
+.conexion-belo__dato {
+  border-radius: 18px;
+  background: var(--bg);
+  padding: var(--space-16);
+  display: flex;
+  flex-direction: column;
+}
+
+.conexion-belo__dato span {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.conexion-belo__dato strong {
+  font-size: 20px;
+}
+
+.conexion-belo__etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.bienvenida__listas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-24);
+}
+
+.lista-garantias {
+  gap: var(--space-12);
+}
+
+.lista-garantias__titulo {
+  font-size: var(--text-destacado);
+}
+
+.lista-garantias__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-2);
+}
+
+.lista-garantias__lista li {
+  display: flex;
+  gap: var(--space-12);
+  align-items: flex-start;
+}
+
+.lista-garantias__lista li > span {
+  margin-top: 2px;
+  display: flex;
+}
+
+/* ==== Oferta en el Resumen ==== */
+.oferta-bienvenida {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  border: 1px solid var(--line-strong);
+}
+
+.oferta-bienvenida__texto {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ==== Celular: el riel se vuelve una franja compacta arriba ==== */
+@media (max-width: 760px) {
+  .riel {
+    max-width: none;
+    flex-basis: 100%;
+    padding: var(--space-20);
+    gap: var(--space-12);
+  }
+
+  .riel .sonrisa,
+  .riel__nota {
+    display: none;
+  }
+
+  .riel__pasos {
+    flex-direction: row;
+    gap: var(--space-8);
+  }
+
+  /* Solo el nombre del paso actual: los demás, el número */
+  .riel__paso {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .riel__paso--actual {
+    font-size: var(--text-meta);
+    gap: var(--space-8);
+  }
+
+  .bienvenida__titulo {
+    font-size: var(--text-h1);
+  }
+
+  .bienvenida__navegacion .boton {
+    flex: 1;
+  }
+}
+
+@media (max-width: 420px) {
+  .bienvenida__paso {
+    display: none;
+  }
+}

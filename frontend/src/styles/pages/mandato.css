@@ -1,0 +1,453 @@
+/* =====================================================================
+   Tu mandato (mandato.dc.html). Los bloques se reutilizan en /bienvenida.
+   ===================================================================== */
+
+.mandato__pendiente {
+  font-size: var(--text-meta);
+  color: var(--espera);
+  padding-inline: var(--space-8);
+}
+
+.mandato__columnas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  align-items: flex-start;
+}
+
+.mandato__bloques {
+  flex: 999 1 600px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.mandato__lateral {
+  flex: 1 1 320px;
+  min-width: 0;
+  position: sticky;
+  top: var(--space-24);
+}
+
+/* ==== Bloque del formulario ==== */
+.bloque-mandato {
+  gap: var(--space-20);
+}
+
+.bloque-mandato--gastos {
+  gap: var(--space-8);
+}
+
+.bloque-mandato__titulo {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+}
+
+.bloque-mandato__bajada {
+  margin-bottom: var(--space-8);
+  color: var(--muted);
+}
+
+/* Límites en 2×2, como la maqueta */
+.bloque-mandato__campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-24);
+}
+
+.bloque-mandato__agregar {
+  align-self: flex-start;
+  margin-top: var(--space-8);
+}
+
+/* ==== Campo con rótulo, control y ayuda ==== */
+.campo-mandato {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.campo-mandato__etiqueta {
+  font-weight: var(--weight-semibold);
+}
+
+.campo-mandato__fila {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.campo-mandato__unidad {
+  color: var(--muted);
+}
+
+.campo-mandato__ayuda {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.campo-mandato__ayuda--falta {
+  color: var(--espera);
+}
+
+.campo-pildora--pct {
+  width: 90px;
+  text-align: right;
+  font-weight: var(--weight-semibold);
+}
+
+.campo-pildora--monto {
+  width: 130px;
+  text-align: right;
+  font-weight: var(--weight-semibold);
+}
+
+.campo-pildora--select {
+  max-width: 260px;
+}
+
+/* Dirección de pago que falta: borde ámbar punteado */
+.campo-pildora--falta {
+  border: 1.5px dashed var(--espera);
+}
+
+/* ==== Alcancías como tarjetas seleccionables ==== */
+.alcancias {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.alcancias__leyenda {
+  padding: 0;
+  margin-bottom: var(--space-8);
+}
+
+.alcancias__opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.alcancia {
+  position: relative;
+  flex: 1 1 180px;
+  display: flex;
+  gap: var(--space-12);
+  align-items: flex-start;
+  padding: 14px var(--space-16);
+  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  transition: border-color var(--transition-fast);
+}
+
+.alcancia:hover {
+  border-color: var(--faint);
+}
+
+/* El borde de 2px no cambia el tamaño: se descuenta del padding */
+.alcancia--elegida,
+.alcancia--elegida:hover {
+  padding: 13px 15px;
+  border: 2px solid var(--hecho);
+  background: var(--hecho-fondo);
+}
+
+.alcancia:has(.alcancia__radio:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.alcancia__radio {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.alcancia__marca {
+  color: var(--hecho);
+  display: flex;
+}
+
+.alcancia__circulo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  border: 1.5px solid var(--circulo-vacio);
+}
+
+.alcancia__texto {
+  display: flex;
+  flex-direction: column;
+}
+
+.alcancia__saldo {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+/* ==== Gastos fijos ==== */
+.gastos-fijos__cabecera {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-8);
+  font-size: 13px;
+  color: var(--faint);
+  padding-bottom: var(--space-4);
+}
+
+.gastos-fijos__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gastos-fijos__fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.gastos-fijos__celda {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gastos-fijos__celda .campo-pildora {
+  width: 100%;
+}
+
+/* En escritorio el rótulo lo da la cabecera; queda para lectores de pantalla */
+.gastos-fijos__rotulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.gastos-fijos__col--gasto { flex: 1 1 150px; }
+.gastos-fijos__col--monto { width: 120px; }
+.gastos-fijos__col--moneda { width: 92px; }
+.gastos-fijos__col--prioridad { width: 72px; }
+.gastos-fijos__col--tipo { width: 120px; }
+.gastos-fijos__col--direccion { flex: 1 1 200px; }
+.gastos-fijos__cabecera .gastos-fijos__col--direccion { flex: 1 1 auto; min-width: 0; }
+
+.gastos-fijos__nombre {
+  font-weight: var(--weight-semibold);
+}
+
+.gastos-fijos__monto {
+  text-align: right;
+}
+
+.quitar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radio-pill);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.quitar:hover {
+  border-color: var(--alerta);
+  color: var(--alerta-texto);
+}
+
+/* ==== Tu mandato, en palabras (panel de marca lateral) ==== */
+.en-palabras {
+  border-radius: var(--radio-panel);
+  padding: 28px;
+  background: var(--grad-belo);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.en-palabras__titulo {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h2);
+}
+
+.en-palabras__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.en-palabras__lista li {
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--franja-linea);
+}
+
+.en-palabras__nota {
+  margin-top: var(--space-4);
+  font-size: var(--text-meta);
+  color: var(--belo-texto);
+}
+
+/* ==== Así te iría con este mandato ==== */
+.simulacion {
+  gap: var(--space-16);
+}
+
+.simulacion__cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-12);
+}
+
+.simulacion__titulos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.chip-ia--motor {
+  color: var(--hecho);
+}
+
+.simulacion__base {
+  color: var(--muted);
+}
+
+.escenarios {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-12);
+}
+
+.escenario {
+  border-radius: var(--radio-campo);
+  background: var(--bg);
+  border: 1px solid var(--borde-ok);
+  padding: var(--space-20);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.escenario--aviso {
+  border-color: var(--borde-aviso);
+}
+
+.escenario__titulo {
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  font-weight: var(--weight-bold);
+  color: var(--hecho);
+}
+
+.escenario--aviso .escenario__titulo {
+  color: var(--espera);
+}
+
+.escenario__cifra {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+
+.escenario__detalle {
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+
+.simulacion__explicacion {
+  padding: 18px var(--space-20);
+  border-radius: var(--radio-campo);
+  background: var(--caja-ia);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.simulacion__cita {
+  font-size: 17px;
+}
+
+/* ==== Celular ==== */
+@media (max-width: 760px) {
+  .mandato__lateral {
+    position: static;
+  }
+
+  .gastos-fijos__cabecera {
+    display: none;
+  }
+
+  .bloque-mandato__campos {
+    grid-template-columns: 1fr;
+  }
+
+  /* Cada gasto se vuelve una mini tarjeta con sus rótulos a la vista */
+  .gastos-fijos__fila {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-12) var(--space-8);
+    padding: var(--space-12);
+    margin-bottom: var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--radio-campo);
+  }
+
+  .gastos-fijos__celda {
+    width: auto;
+    gap: var(--space-4);
+  }
+
+  .gastos-fijos__col--gasto,
+  .gastos-fijos__col--direccion {
+    grid-column: 1 / -1;
+  }
+
+  .gastos-fijos__rotulo {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip: auto;
+    font-size: var(--text-caption);
+    color: var(--faint);
+  }
+
+  .quitar {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+
+  .bloque-mandato,
+  .en-palabras {
+    padding: var(--space-24) var(--space-20);
+  }
+}

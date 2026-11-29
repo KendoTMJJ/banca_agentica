@@ -1,0 +1,246 @@
+/* =====================================================================
+   Resumen (resumen.dc.html)
+   ===================================================================== */
+
+/* ==== Panel de marca: el último cobro ==== */
+.cobro__texto {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.cobro__titulo {
+  font-size: var(--text-h1-resumen);
+  line-height: var(--leading-titulo);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-titulo);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.cobro__bajada {
+  max-width: 460px;
+  font-size: var(--text-destacado);
+  color: var(--belo-texto);
+}
+
+.cobro__acciones {
+  margin-top: 6px;
+}
+
+/* ==== Ilustración neón del reparto ==== */
+.neon {
+  flex: 0 1 452px;
+  max-width: 100%;
+  height: auto;
+  filter: var(--brillo-neon);
+  font-family: var(--font-ui);
+}
+
+.neon__anillo,
+.neon__linea {
+  stroke: var(--hecho);
+}
+
+.neon__moneda {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+}
+
+.neon__total {
+  fill: var(--text);
+  font-size: 24px;
+  font-weight: var(--weight-bold);
+}
+
+.neon__total--largo {
+  font-size: 18px;
+}
+
+.neon__caja--espera { stroke: var(--espera); }
+.neon__caja--blanco { stroke: var(--text); }
+.neon__caja--hecho { stroke: var(--hecho); }
+.neon__caja--pesos { stroke: var(--text); }
+.neon__caja--pago { stroke: var(--belo-light); }
+.neon__caja--alerta { stroke: var(--alerta); }
+.neon__caja--resto { stroke: var(--faint); }
+
+.neon__rotulo {
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+}
+
+.neon__rotulo--espera { fill: var(--espera); }
+.neon__rotulo--blanco { fill: var(--belo-soft); }
+.neon__rotulo--hecho { fill: var(--hecho); }
+.neon__rotulo--pesos { fill: var(--belo-soft); }
+.neon__rotulo--pago { fill: var(--belo-soft); }
+.neon__rotulo--alerta { fill: var(--alerta-texto); }
+.neon__rotulo--resto { fill: var(--muted); }
+
+.neon__monto {
+  fill: var(--text);
+  font-size: 16px;
+  font-weight: var(--weight-bold);
+}
+
+/* ==== Lo que espera a la persona ==== */
+.pendiente-resumen {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-20) var(--space-40);
+  padding: 28px var(--pad-panel);
+  border: 1px solid var(--borde-espera);
+}
+
+.pendiente-resumen__texto {
+  flex: 1 1 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pendiente-resumen__monto {
+  font-size: var(--text-destacado);
+  font-weight: var(--weight-semibold);
+}
+
+.pendiente-resumen__detalle {
+  color: var(--muted);
+}
+
+/* ==== Por qué lo hizo + saldos ==== */
+.resumen__rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: var(--space-24);
+}
+
+.porque__cita {
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.03em;
+  text-wrap: pretty;
+}
+
+.porque__preguntar {
+  align-self: stretch;
+  justify-content: flex-start;
+}
+
+.porque__meta {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.saldos {
+  gap: 14px;
+  background: var(--grad-saldos);
+}
+
+.saldos__lista {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.saldos__fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-16);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-panel);
+}
+
+.saldos__fila:last-child {
+  border-bottom: 0;
+}
+
+.saldos__cuenta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.saldos__monto {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 20px;
+  font-weight: var(--weight-bold);
+  text-align: right;
+}
+
+.saldos__vacio {
+  color: var(--muted);
+}
+
+/* ==== Pie "Modo demo" ==== */
+.demo-pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 18px var(--space-24);
+  border: 1.5px dashed var(--line-panel);
+  border-radius: var(--radio-pill);
+}
+
+.demo-pie__texto {
+  font-size: var(--text-meta);
+  color: var(--faint);
+}
+
+.demo-pie .acciones {
+  gap: var(--space-8);
+}
+
+.demo-pie__mensaje {
+  flex-basis: 100%;
+  font-size: var(--text-meta);
+}
+
+/* ==== Celular ==== */
+/* La ilustración se achica con el ancho: sus textos crecen en unidades del SVG para seguir
+   leyéndose (a 390px el SVG queda al ~70%, así 16 → ~11px en pantalla). */
+@media (max-width: 480px) {
+  .neon__rotulo { font-size: 16px; }
+  .neon__rotulo--largo { font-size: 12px; }
+  .neon__monto { font-size: 20px; }
+  .neon__moneda { font-size: 18px; }
+  .neon__total { font-size: 26px; }
+  .neon__total--largo { font-size: 22px; }
+}
+
+@media (max-width: 640px) {
+  .panel-marca__cuerpo {
+    padding: 36px var(--pad-panel-marca) 28px;
+  }
+
+  .neon {
+    flex-basis: 100%;
+  }
+
+  .pendiente-resumen {
+    padding: var(--pad-panel);
+  }
+
+  .porque__cita {
+    font-size: 22px;
+  }
+
+  /* El pie deja de ser píldora cuando sus botones bajan de línea */
+  .demo-pie {
+    border-radius: var(--radio-panel);
+    padding: var(--space-20);
+  }
+}

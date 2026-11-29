@@ -1,0 +1,84 @@
+/* =====================================================================
+   Zona de demo (/demo): el mismo lenguaje que "Tu mandato"
+   (bloques con título grande, tarjetas de regla, gastos y el panel
+   lateral "en palabras"); aquí solo lo propio de la demo.
+   ===================================================================== */
+
+/* Las tarjetas de "Quién te paga" y "Cuánto te paga": no se despliegan,
+   siempre están abiertas para editar. */
+.demo__tarjeta {
+  padding: 18px var(--space-20);
+}
+
+.demo__tarjeta:hover { transform: none; }
+
+.demo__tarjeta:focus-within {
+  border-color: var(--belo-light);
+  box-shadow: 0 0 0 4px rgba(155, 107, 255, 0.12);
+}
+
+.demo__tarjeta:focus-within .regla__icono {
+  background: var(--belo);
+  color: var(--text);
+}
+
+.demo__campo {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+
+.demo__campo .campo-pildora { width: 100%; }
+/* En columna, el flex-basis de 200px del − / + se volvería alto: aquí no crece */
+.demo__campo .paso-a-paso { flex: none; }
+.demo__campo .paso-a-paso__campo { width: auto; }
+
+/* Lo que Valentina hace en belo: tarjetas como las de gastos fijos */
+.demo__tarea {
+  padding: 0;
+}
+
+.demo__tarea:hover { transform: none; }
+
+.demo__tarea-cabeza {
+  padding: 18px var(--space-20);
+}
+
+.demo__tarea-pie {
+  padding: var(--space-12) var(--space-20) 18px;
+  border-top: 1px solid var(--line-panel);
+  margin: 0 var(--space-4);
+}
+
+/* Empezar de cero: el borde de alerta y la confirmación a la izquierda */
+.demo__bloque--peligro {
+  border: 1px solid var(--borde-alerta);
+}
+
+.demo__pie-peligro {
+  justify-content: flex-start;
+}
+
+/* El aviso del resultado queda a la vista mientras se baja por la página */
+.demo-pagina > .aviso {
+  position: sticky;
+  top: var(--space-12);
+  z-index: 2;
+}
+
+@media (max-width: 560px) {
+  .demo__tarea-cabeza { flex-wrap: wrap; row-gap: var(--space-8); }
+  .demo__tarea-cabeza .gasto__textos { flex: 1 1 calc(100% - 60px); }
+  .demo__tarea-cabeza .gasto__nombre,
+  .demo__tarea-cabeza .gasto__destino { white-space: normal; }
+  .demo__tarea-cabeza .gasto__derecha { margin-left: 60px; align-items: flex-start; }
+  .demo__tarjeta .regla__icono { display: none; }
+}
+
+/* ==== 404 y pantalla de error: un panel de marca corto ==== */
+.aviso-pagina {
+  padding: var(--space-52) var(--pad-panel-marca) var(--space-40);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}

@@ -1,0 +1,216 @@
+/* =====================================================================
+   Moneda del cobro en 3D (components/explicacion/MonedaCobro.tsx) y el reparto que la acompaña
+   El anillo verde neón, el anillo punteado y "USD / 1.000" son los del círculo anterior;
+   ahora con canto, dos caras, reflejo y sombra. Medidas en cqw: escalan con la ilustración.
+   ===================================================================== */
+
+/* La ilustración y la moneda comparten caja: la moneda va donde estaba el círculo del SVG
+   (centro en x = 78 y radio 58, sobre un ancho de 460; en y siempre al medio) */
+.neon-escena {
+  position: relative;
+  flex: 0 1 452px;
+  max-width: 100%;
+}
+
+.neon-escena .neon {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: auto;
+}
+
+.moneda {
+  position: absolute;
+  left: calc(78 / 460 * 100%);
+  top: 50%;
+  width: calc(124 / 460 * 100%);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  transform: translate(-50%, -50%);
+  perspective: 520px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.moneda:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.moneda--arrastrando {
+  cursor: grabbing;
+}
+
+.moneda__cuerpo {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(10deg) rotateY(-14deg);
+}
+
+/* Sombra en el "piso": se angosta cuando la moneda queda de canto */
+.moneda__sombra {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -14%;
+  height: 14%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--negro) 70%, transparent), transparent);
+  transform: scaleX(var(--ancho-sombra, 1));
+  pointer-events: none;
+}
+
+/* ==== Canto: discos apilados detrás de la cara, del verde al violeta profundo ==== */
+.moneda__canto {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.6cqw solid color-mix(in srgb, var(--hecho) calc(100% - var(--z) * 9%), var(--cosmos-oceano));
+  background: color-mix(in srgb, var(--cosmos-profundo) 80%, var(--cosmos-oceano));
+  transform: translateZ(calc(var(--z) * -1.1cqw));
+}
+
+.moneda__canto--1 { --z: 1; }
+.moneda__canto--2 { --z: 2; }
+.moneda__canto--3 { --z: 3; }
+.moneda__canto--4 { --z: 4; }
+.moneda__canto--5 { --z: 5; }
+.moneda__canto--6 { --z: 6; }
+.moneda__canto--7 { --z: 7; }
+
+/* ==== Las dos caras (mismo valor: siempre se lee) ==== */
+.moneda__cara {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2.6cqw solid var(--hecho);
+  background:
+    radial-gradient(circle at 32% 24%, color-mix(in srgb, var(--belo-soft) 22%, transparent) 0, transparent 44%),
+    radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--belo) 55%, var(--cosmos-oceano)) 0, var(--cosmos-oceano) 80%);
+  box-shadow:
+    0 0 7cqw color-mix(in srgb, var(--hecho) 40%, transparent),
+    inset 0 0 6cqw color-mix(in srgb, var(--hecho) 18%, transparent);
+  color: var(--text);
+  line-height: 1.05;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0.6cqw);
+  overflow: hidden;
+}
+
+.moneda__cara--dorso {
+  transform: translateZ(-8.3cqw) rotateY(180deg);
+}
+
+/* Anillo punteado interior, como en el círculo original */
+.moneda__cara::before {
+  content: "";
+  position: absolute;
+  inset: 11cqw;
+  border-radius: 50%;
+  border: 1.2cqw dashed color-mix(in srgb, var(--hecho) 85%, transparent);
+}
+
+/* Reflejo: una franja de luz que cruza la cara según el ángulo */
+.moneda__cara::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(115deg, transparent 38%, color-mix(in srgb, var(--text) 26%, transparent) 50%, transparent 62%);
+  background-size: 260% 100%;
+  background-position: var(--luz, 50%) 50%;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.moneda__codigo {
+  position: relative;
+  font-size: 13cqw;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+.moneda__total {
+  position: relative;
+  font-size: 21cqw;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
+}
+
+.moneda__total--largo {
+  font-size: 15cqw;
+}
+
+/* Al tocarla: un aro de luz que se expande una vez */
+.moneda--pulso .moneda__cara:not(.moneda__cara--dorso) {
+  animation: pulso-moneda 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes pulso-moneda {
+  0% { box-shadow: 0 0 7cqw color-mix(in srgb, var(--hecho) 40%, transparent), 0 0 0 0 color-mix(in srgb, var(--hecho) 55%, transparent); }
+  100% { box-shadow: 0 0 7cqw color-mix(in srgb, var(--hecho) 40%, transparent), 0 0 0 9cqw color-mix(in srgb, var(--hecho) 0%, transparent); }
+}
+
+/* ==== Lo que acompaña a la moneda: cajas de vidrio oscuro y el dinero que fluye por las líneas ==== */
+.neon__caja {
+  fill: color-mix(in srgb, var(--cosmos-oceano) 62%, transparent);
+  transition: fill 240ms ease;
+}
+
+.neon__destino:hover .neon__caja {
+  fill: color-mix(in srgb, var(--cosmos-oceano) 85%, transparent);
+}
+
+.neon__linea {
+  transition: stroke-width 240ms ease;
+}
+
+.neon__destino:hover .neon__linea {
+  stroke-width: 4;
+}
+
+/* Puntos de luz que viajan de la moneda a cada caja */
+.neon__flujo {
+  stroke: color-mix(in srgb, var(--text) 80%, var(--hecho));
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 0.5 23;
+  animation: fluir 2.4s linear infinite;
+  opacity: 0.85;
+}
+
+.neon__destino:nth-child(2) .neon__flujo { animation-delay: -0.6s; }
+.neon__destino:nth-child(3) .neon__flujo { animation-delay: -1.2s; }
+.neon__destino:nth-child(4) .neon__flujo { animation-delay: -1.8s; }
+.neon__destino:nth-child(5) .neon__flujo { animation-delay: -0.9s; }
+
+@keyframes fluir {
+  to { stroke-dashoffset: -47; }
+}
+
+@media (max-width: 640px) {
+  .neon-escena {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moneda,
+  .neon__caja,
+  .neon__linea {
+    transition: none;
+  }
+
+  .neon__flujo {
+    animation: none;
+    display: none;
+  }
+}

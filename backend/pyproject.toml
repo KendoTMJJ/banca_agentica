@@ -15,6 +15,7 @@ dependencies = [
     "langchain>=1.5.2",
     "langchain-google-genai>=4.5.3",
     "langchain-mcp-adapters>=0.3.2",
+    "langchain-ollama>=1.2.0",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-sqlite>=3.1.3",
     "pydantic>=2.14.4",
@@ -23,7 +24,7 @@ dependencies = [
 ]
 
 [project.scripts]
-backend = "backend:main"
+backend = "backend.servidor:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
@@ -34,3 +35,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.ruff.lint]
+# Reglas por defecto + seguridad (flake8-bandit): inyección SQL, secretos en el código,
+# eval/exec, subprocess con shell, etc. Un caso aceptado se marca con "# noqa: S608"
+# y un comentario que explique por qué es seguro.
+extend-select = ["S"]
+
+[tool.ruff.lint.per-file-ignores]
+# En las pruebas, assert es la forma normal de verificar.
+"tests/**" = ["S101"]
